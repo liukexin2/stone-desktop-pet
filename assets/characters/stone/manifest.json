@@ -1,14 +1,16 @@
 {
-  "version": 2,
-  "canvas": 256,
+  "version": 3,
+  "canvas": 512,
   "anchor": [
-    128.0,
-    216.0
+    256.0,
+    432.0
   ],
   "body": {
-    "width": 140.0,
-    "height": 100.0
+    "width": 280.0,
+    "height": 200.0
   },
+  "source": "svg/stone_master.svg",
+  "resolution": 512,
   "clips": {
     "Idle": {
       "frames": 8,

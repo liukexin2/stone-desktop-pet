@@ -18,6 +18,8 @@ dist_v1.2/
 
 # ---- 运行时生成 ----
 logs/
+# 用户提醒 / 备忘录 / 待办，绝不能进公开仓库
+data/
 config/settings.json
 config/settings.json.broken
 config/settings.json.tmp

@@ -13,8 +13,10 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import time
 from ctypes import wintypes
+from pathlib import Path
 from typing import Optional, Tuple
 
 from PySide6.QtCore import QPoint, QPointF, QTimer, Qt
@@ -26,13 +28,17 @@ from PySide6.QtGui import (
     QRegion,
     QScreen,
 )
-from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QWidget
 
+from core.data_store import DataStore
 from core.pet import StonePet
+from core.productivity import CountdownTimer, due_reminders, presets
 from core.state_machine import State
+from ui.bubble import BubbleWindow, NameTag
 from ui.context_menu import build_context_menu
-from ui.sprite_renderer import SpriteRenderer
+from ui.sprite_renderer import SpriteLibrary, SpriteRenderer
 from ui.settings_window import SettingsDialog
+from ui.tool_windows import MemoWindow, ReminderWindow, TimerWindow, TodoWindow
 from utils.config_manager import ConfigManager
 
 # 脚底距离屏幕可用区域底边（通常是任务栏上沿）的留白
@@ -46,7 +52,7 @@ MAX_THROW_SPEED = 1400.0
 # 遮罩只需要「大致盖住身体」，不需要精确跟随每一帧的形变。
 MASK_SCALE_STEP = 0.12
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 
 class PetWindow(QWidget):
@@ -68,13 +74,22 @@ class PetWindow(QWidget):
 
         # ---- 绘制器与宠物 ----
         # 帧渲染器：PNG 帧资源缺失时自动退回矢量绘制，不会黑屏
+        # 512 高清帧默认按原尺寸缓存（最清晰）；
+        # 老机器可设 STONE_SPRITE_CACHE_SCALE=0.75 把缓存降到 384px 省内存。
+        try:
+            cache_scale = float(os.environ.get("STONE_SPRITE_CACHE_SCALE", "1.0"))
+        except ValueError:
+            cache_scale = 1.0
+        library = SpriteLibrary(cache_scale=cache_scale)
         self.renderer = SpriteRenderer(
             float(config.get("pet.width", 140)),
             float(config.get("pet.height", 100)),
+            library=library,
         )
         self.resize(self.renderer.window_width, self.renderer.window_height)
-        # 提前把所有帧转成 QPixmap，避免第一次播某个动作时才转换造成卡顿
-        self.renderer.library.warm_up()
+        # 提前把所有帧转成 QPixmap，避免第一次播某个动作时才转换造成卡顿。
+        # 转完释放 QImage：512 帧两份缓存并存会多吃约 78MB。
+        self.renderer.library.warm_up(release_images=True)
 
         screen = self._pick_screen(None)
         geo = screen.availableGeometry()
@@ -85,6 +100,20 @@ class PetWindow(QWidget):
         )
         self._refresh_bounds(force=True)
         self._restore_position()
+
+        # ---- V1.3 实用功能 ----
+        # 数据目录相对 exe / 项目根目录，整个便携目录拷走后数据跟着走
+        self.data = DataStore()
+        self.countdown = CountdownTimer(int(self.data.get("timer.last_minutes", 25)))
+        self.bubble = BubbleWindow(self)
+        self.name_tag = NameTag(self)
+        self.name_tag.set_text(str(config.get("pet.name", "Stone")))
+        self._timer_window: Optional[TimerWindow] = None
+        self._reminder_window: Optional[ReminderWindow] = None
+        self._memo_window: Optional[MemoWindow] = None
+        self._todo_window: Optional[TodoWindow] = None
+        self._tool_check = 0.0          # 到点提醒的检查节流（秒）
+        self._fired_reminders: set[str] = set()  # 本次到点已弹过的提醒 id
 
         # ---- 交互状态 ----
         self._pressing = False
@@ -195,6 +224,8 @@ class PetWindow(QWidget):
         self.pet.update(dt)
         self._sync_position()
         self._update_mask()
+        self._check_tools(dt)
+        self._sync_name_tag()
 
         # 动作或变体切换时，上一帧的特效（星星 / zzz）可能落在裁剪区之外，
         # 必须整窗重绘一次才能清干净，否则会留下残影。
@@ -206,6 +237,103 @@ class PetWindow(QWidget):
         elif self.pet.dirty:
             self.update()
         self._adapt_timer()
+
+    # ------------------------------ V1.3 实用功能 ------------------------------
+    def _check_tools(self, dt: float) -> None:
+        """低频检查倒计时与到点提醒（每 0.5 秒一次，不占用动画主线程）。"""
+        self._tool_check += dt
+        if self._tool_check < 0.5:
+            return
+        self._tool_check = 0.0
+
+        if self.countdown.tick():
+            name = str(self.config.get("pet.name", "Stone"))
+            self._notify(
+                f"{name}：计时结束（{CountdownTimer.format(self.countdown.total_seconds)}）"
+            )
+            self.pet.happy()
+
+        if not self.config.get("features.reminder", True):
+            return
+        for item in due_reminders(self.data):
+            rid = str(item.get("id", ""))
+            if rid in self._fired_reminders:
+                continue
+            self._fired_reminders.add(rid)
+            text = str(item.get("text", ""))
+            self._notify(
+                f"提醒：{text}",
+                actions=[
+                    ("完成", lambda item_id=rid: self._finish_reminder(item_id)),
+                    ("稍后", lambda item_id=rid: self._snooze_reminder(item_id)),
+                ],
+            )
+
+    def _notify(
+        self,
+        text: str,
+        actions: list[tuple[str, object]] | None = None,
+    ) -> None:
+        if not self.config.get("display.show_bubble", True):
+            return
+        callback_actions = [(label, func) for label, func in (actions or []) if callable(func)]
+        self.bubble.show_message(text, self.x(), self.y(), 8000, callback_actions)
+
+    def _finish_reminder(self, item_id: str) -> None:
+        from core.productivity import complete_reminder
+        complete_reminder(self.data, item_id)
+        self._fired_reminders.discard(item_id)
+        self.pet.happy()
+        self.bubble.hide()
+        if self._reminder_window is not None:
+            self._reminder_window._refresh()
+
+    def _snooze_reminder(self, item_id: str) -> None:
+        from core.productivity import snooze
+        snooze(self.data, item_id, 5)
+        self._fired_reminders.discard(item_id)
+        self.bubble.hide()
+        if self._reminder_window is not None:
+            self._reminder_window._refresh()
+
+    def _sync_name_tag(self) -> None:
+        show = bool(self.config.get("display.show_name", False))
+        if show:
+            self.name_tag.set_text(str(self.config.get("pet.name", "Stone")))
+            if not self.name_tag.isVisible():
+                self.name_tag.show()
+            self.name_tag.follow(self.x(), self.y())
+        elif self.name_tag.isVisible():
+            self.name_tag.hide()
+
+    # ------------------------------ 工具窗口 ------------------------------
+    def _open_tool(self, tool: str) -> None:
+        if tool == "timer":
+            if self._timer_window is None:
+                self._timer_window = TimerWindow(self.data, self.countdown, self)
+            self._timer_window.show()
+            self._timer_window.raise_()
+        elif tool == "reminder":
+            if self._reminder_window is None:
+                self._reminder_window = ReminderWindow(self.data, self)
+            self._reminder_window.show()
+            self._reminder_window.raise_()
+        elif tool == "memo":
+            if self._memo_window is None:
+                self._memo_window = MemoWindow(self.data, self)
+            self._memo_window.show()
+            self._memo_window.raise_()
+        elif tool == "todo":
+            if self._todo_window is None:
+                self._todo_window = TodoWindow(self.data, self)
+                self._todo_window.todo_completed.connect(self._on_todo_completed)
+            self._todo_window.show()
+            self._todo_window.raise_()
+
+    def _on_todo_completed(self, text: str) -> None:
+        self.pet.happy()
+        if self.config.get("display.show_bubble", True):
+            self._notify(f"完成啦：{text}")
 
     def _adapt_timer(self) -> None:
         """按 Stone 当前的活动量调整定时器间隔（静止时几乎不占 CPU）。"""
@@ -257,6 +385,10 @@ class PetWindow(QWidget):
             event.accept()
             return
         if event.button() != Qt.LeftButton:
+            event.ignore()
+            return
+        # 右键菜单永远保留，否则关掉互动后就再也打不开设置了
+        if not self.config.get("display.mouse_interaction", True):
             event.ignore()
             return
         if not self._hit(event.position()):
@@ -355,15 +487,24 @@ class PetWindow(QWidget):
     def _show_menu(self, global_pos: QPoint) -> None:
         if self._menu is not None:
             self._menu.close()
+        features = {
+            name: bool(self.config.get(f"features.{name}", True))
+            for name in ("timer", "reminder", "memo", "todo", "pomodoro")
+        }
         self._menu = build_context_menu(
             self,
             paused=self.pet.paused,
             sleeping=self.pet.is_sleeping,
+            features=features,
             callbacks={
                 "jump": self.action_jump,
                 "happy": self.action_happy,
                 "sleep": self.action_sleep,
                 "pause": self.action_toggle_pause,
+                "timer": lambda: self._open_tool("timer"),
+                "reminder": lambda: self._open_tool("reminder"),
+                "memo": lambda: self._open_tool("memo"),
+                "todo": lambda: self._open_tool("todo"),
                 "settings": self.action_settings,
                 "about": self.action_about,
                 "quit": self.action_quit,
@@ -387,18 +528,48 @@ class PetWindow(QWidget):
         self.pet.toggle_pause()
 
     def action_settings(self) -> None:
-        dialog = SettingsDialog(self.config, self)
+        dialog = SettingsDialog(
+            self.config,
+            self,
+            on_backup=self._backup_data,
+            on_restore=self._restore_data,
+        )
         dialog.settings_changed.connect(self.apply_settings)
+        dialog.open_tool.connect(self._open_tool)
         dialog.exec()
 
+    def _backup_data(self) -> None:
+        target = QFileDialog.getExistingDirectory(
+            self, "选择备份目录", str(self.data.data_dir)
+        )
+        if not target:
+            return
+        path = self.data.backup(Path(target))
+        QMessageBox.information(self, "备份完成", f"数据已备份到：\n{path}")
+
+    def _restore_data(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择备份文件", str(self.data.data_dir), "JSON 文件 (*.json)"
+        )
+        if not path:
+            return
+        ok = self.data.restore(Path(path))
+        QMessageBox.information(
+            self, "恢复数据",
+            "恢复成功，部分设置需要重启后生效。" if ok
+            else f"恢复失败：{self.data.last_error}",
+        )
+
     def action_about(self) -> None:
+        name = str(self.config.get("pet.name", "Stone"))
         QMessageBox.information(
             self,
-            "关于 Stone",
-            f"Stone 桌面宠物 v{VERSION}\n\n"
-            "一块会走、会跳、会发呆的小石头。\n"
+            f"关于 {name}",
+            f"{name} 桌面宠物  V{VERSION}\n\n"
+            "一只可以陪伴你，也能帮你管理日常时间的小石头。\n"
+            "八种逐帧动画与物理系统同步；右键菜单里有计时器、提醒、备忘录和待办。\n"
             "左键拖动，单击互动，双击跳跃，右键打开菜单。\n\n"
-            "技术栈：Python + PySide6 + QPainter",
+            "开源地址：github.com/liukexin2/stone-desktop-pet",
         )
 
     def action_quit(self) -> None:
@@ -413,10 +584,12 @@ class PetWindow(QWidget):
         )
         self.resize(self.renderer.window_width, self.renderer.window_height)
         self.pet.apply_settings()
+        self.name_tag.set_text(str(self.config.get("pet.name", "Stone")))
         self._bounds_key = ()
         self._refresh_bounds(force=True)
         self._sync_position()
         self._update_mask(force=True)
+        self._ensure_topmost()
         self.update()
 
     # ------------------------------ 生命周期 ------------------------------
@@ -425,17 +598,22 @@ class PetWindow(QWidget):
         self._ensure_topmost()
 
     def _ensure_topmost(self) -> None:
-        """用 Win32 再保证一次置顶，避免个别环境下被其它窗口盖住。"""
+        """用 Win32 再保证一次置顶；设置里关掉「始终置顶」时恢复普通层级。"""
         try:
             hwnd = int(self.winId())
             user32 = ctypes.windll.user32
             HWND_TOPMOST = -1
+            HWND_NOTOPMOST = -2
+            insert_after = (
+                HWND_TOPMOST if self.config.get("display.always_on_top", True)
+                else HWND_NOTOPMOST
+            )
             SWP_NOMOVE = 0x0002
             SWP_NOSIZE = 0x0001
             SWP_NOACTIVATE = 0x0010
             user32.SetWindowPos(
                 wintypes.HWND(hwnd),
-                wintypes.HWND(HWND_TOPMOST),
+                wintypes.HWND(insert_after),
                 0,
                 0,
                 0,
@@ -513,6 +691,17 @@ class PetWindow(QWidget):
         """停止定时器并断开信号连接（退出或测试清理时调用）。"""
         self._timer.stop()
         self._click_timer.stop()
+        # 关掉辅助窗口，否则 QApplication 会因为还有可见窗口而无法退出
+        for window in (
+            self.bubble, self.name_tag,
+            self._timer_window, self._reminder_window,
+            self._memo_window, self._todo_window,
+        ):
+            if window is not None:
+                try:
+                    window.close()
+                except Exception:  # noqa: BLE001
+                    pass
         for signal, slot in self._screen_slots:
             try:
                 signal.disconnect(slot)

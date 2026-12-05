@@ -22,8 +22,10 @@ from typing import Any, Dict, Optional
 # 默认配置：所有字段的唯一真源，缺字段时用它补齐
 # ---------------------------------------------------------------------------
 DEFAULT_CONFIG: Dict[str, Any] = {
-    "version": 1,
+    "version": 2,   # V1.3：新增名称 / 行为开关 / 动画设置 / 功能开关
     "pet": {
+        # 名称会出现在气泡、关于窗口和设置里
+        "name": "Stone",
         # 身体绘制尺寸（像素，不含窗口边距）
         "width": 140,
         "height": 100,
@@ -42,12 +44,31 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "walk_probability": 0.65,   # 每次决策时开始行走的概率
         "auto_sleep": True,         # 长时间不动是否自动入睡
         "sleep_after": 45.0,        # 连续闲置多久后入睡（秒）
+        # V1.3 行为总开关（概率仍保留，供想要更细控制的用户使用）
+        "auto_move": True,
+        "auto_jump": True,
+        "random_actions": True,
     },
     "display": {
         "fps": 30,                  # 运动时的动画帧率上限
         "show_shadow": True,        # 是否绘制脚下阴影
         "click_through": True,      # 身体以外的区域是否让鼠标穿透
         "screen": -1,               # 所在显示器：-1 自动，0+ 指定序号
+        "show_name": False,         # 是否在桌宠上方显示名字
+        "show_bubble": True,        # 是否显示提醒 / 计时气泡
+        "always_on_top": True,      # 是否始终置顶
+        "mouse_interaction": True,  # 是否响应点击 / 拖动
+    },
+    "animation": {
+        "speed": 1.0,               # 帧动画播放倍速
+        "effects": True,            # 是否显示星星 / 汗滴 / zzz 等特效
+    },
+    "features": {
+        "timer": True,
+        "reminder": True,
+        "memo": True,
+        "todo": True,
+        "pomodoro": False,          # 番茄钟：默认关闭，避免多一个定时器空转
     },
     "window": {
         "x": None,                  # 上次退出时的窗口位置，None 表示自动摆放
@@ -72,6 +93,7 @@ _LIMITS: Dict[str, tuple] = {
     "behavior.sleep_after": (5.0, 3600.0),
     "display.fps": (10, 60),
     "display.screen": (-1, 15),
+    "animation.speed": (0.25, 3.0),
 }
 
 

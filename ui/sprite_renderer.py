@@ -85,8 +85,15 @@ class SpriteLibrary:
     这样无界面环境能加载，有界面时又能拿到 QPixmap 的性能。
     """
 
-    def __init__(self, asset_dir: Optional[Path] = None) -> None:
+    def __init__(
+        self,
+        asset_dir: Optional[Path] = None,
+        cache_scale: float = 1.0,
+    ) -> None:
         self.asset_dir = Path(asset_dir) if asset_dir else default_asset_dir()
+        # 512 高清帧在内存里可以按比例缩一点再缓存（例如 0.75 → 384px）。
+        # 绘制时会自动补偿这个比例，所以画面大小不变，只是缓存更小。
+        self.cache_scale = max(0.25, min(1.0, float(cache_scale)))
         self.manifest: dict = {}
         self.available: bool = False
         self.load_error: str = ""
@@ -159,6 +166,10 @@ class SpriteLibrary:
         image = QImage(str(path))
         if image.isNull():
             return None
+        # 高清帧按缓存比例缩放（SmoothTransformation，缩小显示更锐利）
+        if self.cache_scale < 1.0:
+            size = max(1, int(round(image.width() * self.cache_scale)))
+            image = image.scaled(size, size, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         # 转成预乘 alpha：QPainter 合成时不用再做逐像素预乘，老机器上省不少开销
         if image.format() != QImage.Format_ARGB32_Premultiplied:
             image = image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
@@ -187,15 +198,24 @@ class SpriteLibrary:
             ]
         return self._variants_px[name]
 
-    def warm_up(self) -> None:
-        """把所有帧提前转成 QPixmap，避免第一次播放某个动作时卡一下。"""
-        for name in self._images:
+    def warm_up(self, release_images: bool = False) -> None:
+        """把所有帧提前转成 QPixmap，避免第一次播放某个动作时卡一下。
+
+        release_images=True 时转换完成后释放 QImage 缓存：
+        512 帧 × 512×512×4 ≈ 78MB，两份缓存并存会翻倍。
+        有 GUI 时绘制只需要 QPixmap，所以可以放心把 QImage 丢掉。
+        无 GUI 的逻辑测试保持默认 False，还能用 frames() 检查像素。
+        """
+        for name in list(self._images):
             self.pixmaps(name)
-        for name in self._variants_img:
+        for name in list(self._variants_img):
             self.variant_pixmaps(name)
+        if release_images:
+            self._images.clear()
+            self._variants_img.clear()
 
     def has_clip(self, clip: str) -> bool:
-        return clip in self._images
+        return clip in self._images or clip in self._pixmaps
 
     @property
     def canvas(self) -> int:
@@ -393,15 +413,17 @@ class SpriteRenderer:
         # 帧里的身体是按 manifest 的 body 尺寸画的；
         # 用户在设置里改了大小，就按比例缩放（锚点保持不动）
         sx, sy = self._scale_x, self._scale_y
+        # 缓存若按 cache_scale 缩小过，这里把比例补回去，画面大小不变。
+        k = getattr(self.library, "cache_scale", 1.0)
 
         painter.save()
         painter.translate(self.anchor)
-        painter.scale(sx, sy)
-        # 锚点：帧画布上的脚底中心
-        painter.translate(-self._frame_anchor[0], -self._frame_anchor[1])
+        painter.scale(sx / k, sy / k)
+        # 锚点：帧画布上的脚底中心（缓存坐标里要乘 k）
+        painter.translate(-self._frame_anchor[0] * k, -self._frame_anchor[1] * k)
         # 朝左走时水平翻转，让身体倾斜方向与行进方向一致
         if facing < 0:
-            painter.translate(self._canvas, 0)
+            painter.translate(self._canvas * k, 0)
             painter.scale(-1.0, 1.0)
         painter.drawPixmap(0, 0, pixmap)
         painter.restore()

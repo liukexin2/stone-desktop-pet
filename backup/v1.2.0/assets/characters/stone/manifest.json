@@ -1,0 +1,195 @@
+{
+  "version": 2,
+  "canvas": 256,
+  "anchor": [
+    128.0,
+    216.0
+  ],
+  "body": {
+    "width": 140.0,
+    "height": 100.0
+  },
+  "clips": {
+    "Idle": {
+      "frames": 8,
+      "anticipation": 0,
+      "total": 8,
+      "fps": 8.0,
+      "mode": "loop",
+      "physics_driven": false,
+      "squash_frames": 0,
+      "files": [
+        "idle/frame_001.png",
+        "idle/frame_002.png",
+        "idle/frame_003.png",
+        "idle/frame_004.png",
+        "idle/frame_005.png",
+        "idle/frame_006.png",
+        "idle/frame_007.png",
+        "idle/frame_008.png"
+      ]
+    },
+    "Walk": {
+      "frames": 10,
+      "anticipation": 0,
+      "total": 10,
+      "fps": 14.0,
+      "mode": "loop",
+      "physics_driven": false,
+      "squash_frames": 0,
+      "files": [
+        "walk/frame_001.png",
+        "walk/frame_002.png",
+        "walk/frame_003.png",
+        "walk/frame_004.png",
+        "walk/frame_005.png",
+        "walk/frame_006.png",
+        "walk/frame_007.png",
+        "walk/frame_008.png",
+        "walk/frame_009.png",
+        "walk/frame_010.png"
+      ]
+    },
+    "Jump": {
+      "frames": 10,
+      "anticipation": 2,
+      "total": 12,
+      "fps": 18.0,
+      "mode": "once",
+      "physics_driven": true,
+      "squash_frames": 0,
+      "files": [
+        "jump/frame_001.png",
+        "jump/frame_002.png",
+        "jump/frame_003.png",
+        "jump/frame_004.png",
+        "jump/frame_005.png",
+        "jump/frame_006.png",
+        "jump/frame_007.png",
+        "jump/frame_008.png",
+        "jump/frame_009.png",
+        "jump/frame_010.png",
+        "jump/frame_011.png",
+        "jump/frame_012.png"
+      ]
+    },
+    "Land": {
+      "frames": 6,
+      "anticipation": 0,
+      "total": 6,
+      "fps": 20.0,
+      "mode": "once",
+      "physics_driven": true,
+      "squash_frames": 3,
+      "files": [
+        "land/frame_001.png",
+        "land/frame_002.png",
+        "land/frame_003.png",
+        "land/frame_004.png",
+        "land/frame_005.png",
+        "land/frame_006.png"
+      ]
+    },
+    "Happy": {
+      "frames": 8,
+      "anticipation": 0,
+      "total": 8,
+      "fps": 14.0,
+      "mode": "once",
+      "physics_driven": false,
+      "squash_frames": 0,
+      "files": [
+        "happy/frame_001.png",
+        "happy/frame_002.png",
+        "happy/frame_003.png",
+        "happy/frame_004.png",
+        "happy/frame_005.png",
+        "happy/frame_006.png",
+        "happy/frame_007.png",
+        "happy/frame_008.png"
+      ]
+    },
+    "Surprised": {
+      "frames": 6,
+      "anticipation": 0,
+      "total": 6,
+      "fps": 16.0,
+      "mode": "once",
+      "physics_driven": false,
+      "squash_frames": 0,
+      "files": [
+        "surprised/frame_001.png",
+        "surprised/frame_002.png",
+        "surprised/frame_003.png",
+        "surprised/frame_004.png",
+        "surprised/frame_005.png",
+        "surprised/frame_006.png"
+      ]
+    },
+    "Sleepy": {
+      "frames": 8,
+      "anticipation": 0,
+      "total": 8,
+      "fps": 6.0,
+      "mode": "loop",
+      "physics_driven": false,
+      "squash_frames": 0,
+      "files": [
+        "sleepy/frame_001.png",
+        "sleepy/frame_002.png",
+        "sleepy/frame_003.png",
+        "sleepy/frame_004.png",
+        "sleepy/frame_005.png",
+        "sleepy/frame_006.png",
+        "sleepy/frame_007.png",
+        "sleepy/frame_008.png"
+      ]
+    },
+    "Sleep": {
+      "frames": 8,
+      "anticipation": 0,
+      "total": 8,
+      "fps": 6.0,
+      "mode": "loop",
+      "physics_driven": false,
+      "squash_frames": 0,
+      "files": [
+        "sleep/frame_001.png",
+        "sleep/frame_002.png",
+        "sleep/frame_003.png",
+        "sleep/frame_004.png",
+        "sleep/frame_005.png",
+        "sleep/frame_006.png",
+        "sleep/frame_007.png",
+        "sleep/frame_008.png"
+      ]
+    }
+  },
+  "variants": {
+    "blink": {
+      "files": [
+        "idle/blink_001.png",
+        "idle/blink_002.png",
+        "idle/blink_003.png"
+      ]
+    },
+    "smile": {
+      "files": [
+        "idle/smile_001.png",
+        "idle/smile_002.png"
+      ]
+    },
+    "tilt": {
+      "files": [
+        "idle/tilt_001.png",
+        "idle/tilt_002.png"
+      ]
+    },
+    "look": {
+      "files": [
+        "idle/look_001.png",
+        "idle/look_002.png"
+      ]
+    }
+  }
+}

@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 from typing import Any, Callable, Optional, Tuple
 
 from .animation import AnimationDirector, Pose
@@ -73,6 +74,7 @@ class StonePet:
         self.anim = AnimationDirector(self._rng)
         # V1.2 的逐帧动画播放器：正常情况下由它决定显示哪一帧
         self.sprite = SpriteAnimator(self._rng, AnimatorConfig())
+        self._load_animation_config()
         self.fsm = StateMachine()
         self._register_states()
 
@@ -109,9 +111,37 @@ class StonePet:
         bc.auto_sleep = bool(self._get("behavior.auto_sleep", bc.auto_sleep))
         bc.sleep_after = float(self._get("behavior.sleep_after", bc.sleep_after))
 
+        # V1.3 行为总开关
+        self.auto_move = bool(self._get("behavior.auto_move", True))
+        self.auto_jump = bool(self._get("behavior.auto_jump", True))
+        self.random_actions = bool(self._get("behavior.random_actions", True))
+
+    def _load_animation_config(self) -> None:
+        """把动画速度 / 随机小动作设置应用到帧播放器。"""
+        if not hasattr(self, "sprite"):
+            return
+        cfg = self.sprite.config
+        cfg.speed = float(self._get("animation.speed", cfg.speed))
+        cfg.walk_reference_speed = float(
+            self._get("pet.walk_speed", cfg.walk_reference_speed)
+        )
+        if getattr(self, "random_actions", True):
+            cfg.blink_min = 2.0
+            cfg.blink_max = 5.5
+            cfg.variant_min = 4.0
+            cfg.variant_max = 9.0
+        else:
+            # 间隔拉到极大，等于关掉随机眨眼 / 换表情
+            cfg.blink_min = 3600.0
+            cfg.blink_max = 7200.0
+            cfg.variant_min = 3600.0
+            cfg.variant_max = 7200.0
+        self.effects_enabled = bool(self._get("animation.effects", True))
+
     def apply_settings(self) -> None:
         """配置被修改后热更新（设置窗口点确定时调用）。"""
         self._load_configs()
+        self._load_animation_config()
         self.physics.set_size(
             float(self._get("pet.width", self.physics.width)),
             float(self._get("pet.height", self.physics.height)),
@@ -257,6 +287,9 @@ class StonePet:
             drowsy=self.brain.drowsy,
             overlay=self._overlay_name,
         )
+        # 动画特效开关：星星 / 汗滴 / zzz / 腮红不画，但身体动作照常
+        if not getattr(self, "effects_enabled", True):
+            pose = replace(pose, stars=0.0, zzz=0.0, sweat=0.0, blush=0.0)
         self.pose = pose
 
         # 6. 逐帧动画：帧索引由物理状态驱动（跳跃高度与动画不会错位）
@@ -277,16 +310,20 @@ class StonePet:
         if intent is Intent.NONE:
             return
         if intent is Intent.JUMP:
-            self.jump()
-        elif intent is Intent.START_WALK:
-            if self.fsm.state in (State.IDLE, State.LAND, State.INTERACT):
-                self.fsm.change(State.WALK, direction=decision.direction)
-        elif intent is Intent.STOP_WALK:
-            if self.fsm.state is State.WALK:
+            if self.auto_jump:
+                self.jump()
+        elif intent in (Intent.START_WALK, Intent.STOP_WALK):
+            if not self.auto_move:
+                return
+            if intent is Intent.START_WALK:
+                if self.fsm.state in (State.IDLE, State.LAND, State.INTERACT):
+                    self.fsm.change(State.WALK, direction=decision.direction)
+            elif self.fsm.state is State.WALK:
                 self.physics.stop()
                 self.fsm.change(State.IDLE)
         elif intent is Intent.SLEEP:
-            self.sleep()
+            if self.behavior_config.auto_sleep:
+                self.sleep()
 
     def _handle_events(self, events) -> None:
         for kind, value in events:

@@ -15,7 +15,8 @@
 - **统一画布**：所有帧都是 CANVAS×CANVAS，脚底中心锚点固定在 ANCHOR。
   这样切换动作时角色位置不会跳动。
 - **特效烘进帧里**：星星 / 汗滴 / zzz 属于对应帧（需求明确要求），
-  不再由运行时单独绘制。阴影也烘进帧——因为每帧的离地高度是已知的。
+  不再由运行时单独绘制。阴影**不烘进帧**——必须随物理离地高度实时变化，
+  所以由 ui/sprite_renderer.py 运行时单独绘制。
 - **Jump / Land 的形变由物理量决定**：生成时按「竖直速度 → 帧」的映射排布，
   与 core/sprite_animation.py 的选帧逻辑一一对应。
 
@@ -51,18 +52,22 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from core.animation import Pose  # noqa: E402
 from core.sprite_animation import CLIPS, ClipSpec  # noqa: E402
-from ui.renderer import StoneRenderer  # noqa: E402
+from ui.renderer import StoneRenderer, _BODY_POINTS  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # 画布与锚点。所有帧必须一致，否则切换动作时角色会跳动。
 # ---------------------------------------------------------------------------
-BODY_W = 140.0
-BODY_H = 100.0
-# 画布取 256：够放身体 + 星星 / zzz / 汗滴（最高到锚点上方约 150px，
-# 最右到锚点右侧约 90px），又不会像 320 那样让老机器多重绘 56% 的像素。
-CANVAS = 256
-# 脚底中心在画布里的位置：左右居中；上方留 216px 给特效，下方留 40px 给阴影
-ANCHOR = (CANVAS / 2.0, CANVAS - 40.0)
+BODY_W = 280.0
+BODY_H = 200.0
+# V1.3 高清素材：512×512 画布。
+# 关键点：这是用矢量渲染器**重新绘制**的高清帧，不是把 256 的 PNG 插值放大。
+# 画布放大 2 倍、身体放大 2 倍，所有轮廓 / 纹理 / 五官都按 2 倍精度重新光栅化，
+# 所以缩小到窗口尺寸显示时边缘依然干净。
+CANVAS = 512
+# 脚底中心在画布里的位置：左右居中；上方留 432px 给特效，下方留 80px 给阴影。
+# 身体顶部在 y=232，距画布顶部 232px；最高的 zzz 大约在 y=30，
+# 四周都有充足安全边距，不会出现轮廓被画布裁切的情况。
+ANCHOR = (CANVAS / 2.0, CANVAS - 80.0)
 
 OUT_DIR = PROJECT_ROOT / "assets" / "characters" / "stone"
 SHEET_DIR = OUT_DIR / "sheets"
@@ -403,10 +408,13 @@ def verify_frame(image: QImage, label: str) -> None:
         raise FrameCheckError(f"{label}: 整帧全透明，什么都没画")
     left, top, right, bottom = bounds
 
-    # 不能被画布边缘裁切：四周至少留 2px
-    if left <= 1 or top <= 1 or right >= CANVAS - 2 or bottom >= CANVAS - 2:
+    # 不能被画布边缘裁切。V1.3 要求合理安全边距：512 画布四周至少留 16px。
+    # 最高的 zzz 大约在 y=30，所以 16px 是既能挡住裁切、又不会误报的阈值。
+    margin = 16
+    if (left <= margin or top <= margin
+            or right >= CANVAS - margin or bottom >= CANVAS - margin):
         raise FrameCheckError(
-            f"{label}: 内容贴到画布边缘 {bounds}，可能被裁切"
+            f"{label}: 内容贴到画布边缘 {bounds}（安全边距 {margin}px），可能被裁切"
         )
 
     # 锚点附近必须是身体（白色填充），证明锚点没跑偏。
@@ -444,6 +452,74 @@ def verify_texture(image: QImage, label: str) -> None:
         raise FrameCheckError(f"{label}: 身体内部找不到纹理线（深色像素仅 {dark} 个）")
 
 
+def _body_outline_samples(frame: Frame):
+    """沿身体闭合轮廓采样若干点（画布坐标）。
+
+    用与 ui/renderer.py 相同的 Catmull-Rom 参数和相同的变换顺序
+    （缩放 → 上下位移 → 旋转 → 平移到锚点），保证采样点正好落在描边上。
+    """
+    pose, sx, sy, _air = frame
+    hw, hh = BODY_W / 2.0, BODY_H / 2.0
+
+    def local(nx: float, ny: float):
+        return nx * hw, (ny - 1.0) * hh
+
+    points: list = []
+    n = len(_BODY_POINTS)
+    for i in range(n):
+        p0 = local(*_BODY_POINTS[(i - 1) % n])
+        p1 = local(*_BODY_POINTS[i])
+        p2 = local(*_BODY_POINTS[(i + 1) % n])
+        p3 = local(*_BODY_POINTS[(i + 2) % n])
+        c1 = (p1[0] + (p2[0] - p0[0]) / 6.0, p1[1] + (p2[1] - p0[1]) / 6.0)
+        c2 = (p2[0] - (p3[0] - p1[0]) / 6.0, p2[1] - (p3[1] - p1[1]) / 6.0)
+        for t in (0.0, 0.25, 0.5, 0.75):
+            u = 1.0 - t
+            x = u**3 * p1[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t**3 * p2[0]
+            y = u**3 * p1[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t**3 * p2[1]
+            # 与 QPainter: translate(anchor) → rotate → translate(0,-bob) → scale 一致
+            x *= sx
+            y = y * sy - pose.bob
+            angle = math.radians(pose.tilt)
+            rx = x * math.cos(angle) - y * math.sin(angle)
+            ry = x * math.sin(angle) + y * math.cos(angle)
+            points.append((ANCHOR[0] + rx, ANCHOR[1] + ry))
+    return points
+
+
+def verify_outline(image: QImage, label: str, frame: Frame) -> None:
+    """校验主体外轮廓完整、连续，没有被装饰遮挡或自己断掉。
+
+    沿闭合轮廓采样 44 个点，每个点附近必须能找到深色描边像素。
+    这能挡住三类问题：轮廓被画布裁切、轮廓中途消失、装饰把轮廓盖住。
+    """
+    samples = _body_outline_samples(frame)
+    radius = int(max(7, BODY_W * 0.026 * 1.8))  # 描边宽度约 7px，留一点余量
+    hits = 0
+    for sx, sy in samples:
+        found = False
+        for dy in range(-radius, radius + 1, 2):
+            for dx in range(-radius, radius + 1, 2):
+                x, y = int(sx + dx), int(sy + dy)
+                if not (0 <= x < CANVAS and 0 <= y < CANVAS):
+                    continue
+                c = image.pixelColor(x, y)
+                if (c.alpha() > 110 and c.red() < 120
+                        and c.green() < 120 and c.blue() < 120):
+                    found = True
+                    break
+            if found:
+                break
+        if found:
+            hits += 1
+    ratio = hits / max(1, len(samples))
+    if ratio < 0.92:
+        raise FrameCheckError(
+            f"{label}: 主体外轮廓不完整（{hits}/{len(samples)} 个采样点有描边，"
+            f"覆盖率 {ratio:.0%} < 92%）"
+        )
+
+
 def build_all() -> dict:
     """生成全部帧序列与 manifest。返回统计信息。"""
     renderer = _make_renderer()
@@ -461,10 +537,12 @@ def build_all() -> dict:
     variants = _idle_variants()
 
     manifest = {
-        "version": 2,
+        "version": 3,
         "canvas": CANVAS,
         "anchor": list(ANCHOR),
         "body": {"width": BODY_W, "height": BODY_H},
+        "source": "svg/stone_master.svg",   # 可缩放矢量源文件
+        "resolution": CANVAS,
         "clips": {},
         "variants": {},
     }
@@ -488,6 +566,7 @@ def build_all() -> dict:
             label = f"{name}/frame_{index:03d}"
             verify_frame(image, label)
             verify_texture(image, label)
+            verify_outline(image, label, frame)
             rel = f"{name.lower()}/frame_{index:03d}.png"
             _save(image, OUT_DIR / rel)
             paths.append(rel)
@@ -514,6 +593,7 @@ def build_all() -> dict:
             label = f"idle/{vname}_{index:03d}"
             verify_frame(image, label)
             verify_texture(image, label)
+            verify_outline(image, label, frame)
             rel = f"idle/{vname}_{index:03d}.png"
             _save(image, OUT_DIR / rel)
             paths.append(rel)
@@ -543,16 +623,24 @@ def _build_sheets(
     """生成 Sprite Sheet：单动作条带 + 全部动作总览。"""
     SHEET_DIR.mkdir(parents=True, exist_ok=True)
     font = QFont("Microsoft YaHei UI", 11)
+    # 精灵表是给人看的预览，不必用 512 原尺寸；缩到 256 格子，
+    # 总览图才不会变成 6000×4000 的大图（原图仍是 512 高清素材，不受影响）。
+    cell = 256
+    small = {
+        name: [img.scaled(cell, cell, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+               for img in frames]
+        for name, frames in images.items()
+    }
 
     # ---- 单动作条带 ----
-    for name, frames in images.items():
+    for name, frames in small.items():
         cols = len(frames)
-        sheet = QImage(cols * CANVAS, CANVAS, QImage.Format_ARGB32)
+        sheet = QImage(cols * cell, cell, QImage.Format_ARGB32)
         sheet.fill(Qt.transparent)
         painter = QPainter(sheet)
         painter.setRenderHint(QPainter.Antialiasing, True)
         for i, image in enumerate(frames):
-            painter.drawImage(i * CANVAS, 0, image)
+            painter.drawImage(i * cell, 0, image)
         painter.end()
         sheet.save(str(SHEET_DIR / f"{name.lower()}.png"), "PNG")
 
@@ -560,7 +648,7 @@ def _build_sheets(
     label_h = 30
     rows = len(images)
     cols = max(len(v) for v in images.values())
-    sheet = QImage(cols * CANVAS, rows * (CANVAS + label_h), QImage.Format_ARGB32)
+    sheet = QImage(cols * cell, rows * (cell + label_h), QImage.Format_ARGB32)
     painter = QPainter(sheet)
     # 棋盘格底：能一眼看出哪里是透明、哪里是白底
     _draw_checker(painter, sheet.width(), sheet.height())
@@ -571,8 +659,8 @@ def _build_sheets(
         top = row * (CANVAS + label_h)
         painter.setPen(QColor(40, 44, 52))
         painter.drawText(10, top + 20, f"{name}  ({len(frames)} 帧)")
-        for col, image in enumerate(frames):
-            painter.drawImage(col * CANVAS, top + label_h, image)
+        for col, image in enumerate(small[name]):
+            painter.drawImage(col * cell, top + label_h, image)
     painter.end()
     sheet.save(str(SHEET_DIR / "stone_all.png"), "PNG")
 
