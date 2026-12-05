@@ -98,7 +98,11 @@ analysis = Analysis(
     # 程序实际读写的是 exe 旁边的 config/settings.json，首次运行会自动生成。
     # 帧资源放在 _internal/assets/characters/stone/，
     # 运行时由 ui/sprite_renderer.py 的 default_asset_dir() 定位（兼容 _MEIPASS 与 exe 旁边的覆盖目录）。
-    datas=[(str(PROJECT_ROOT / "config" / "settings.json"), "config")] + asset_datas,
+    datas=[
+        (str(PROJECT_ROOT / "config" / "settings.json"), "config"),
+        # V1.3：说明书与界面截图随便携版一起走
+        (str(PROJECT_ROOT / "docs"), "docs"),
+    ] + asset_datas,
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
