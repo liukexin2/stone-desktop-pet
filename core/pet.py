@@ -19,6 +19,7 @@ from typing import Any, Callable, Optional, Tuple
 from .animation import AnimationDirector, Pose
 from .behavior import BehaviorBrain, BehaviorConfig, Decision, Intent, WorldContext
 from .physics import PhysicsBody, PhysicsConfig, PhysicsEvent
+from .sprite_animation import AnimatorConfig, SpriteAnimator
 from .state_machine import State, StateMachine
 
 
@@ -68,7 +69,10 @@ class StonePet:
             config=self.physics_config,
         )
         self.brain = BehaviorBrain(self.behavior_config, self._rng)
+        # V1.0 的参数平滑导演：现在是兜底（PNG 帧缺失时用）与母版
         self.anim = AnimationDirector(self._rng)
+        # V1.2 的逐帧动画播放器：正常情况下由它决定显示哪一帧
+        self.sprite = SpriteAnimator(self._rng, AnimatorConfig())
         self.fsm = StateMachine()
         self._register_states()
 
@@ -79,8 +83,10 @@ class StonePet:
         self.target_fps: int = 30          # 建议的刷新帧率
         self._interact_left: float = 0.0
         self._land_left: float = 0.0
+        self._land_impact: float = 0.0     # 最近一次落地冲击速度（给帧动画用）
         self._overlay_name: Optional[str] = None
         self._overlay_left: float = 0.0
+        self._sprite_changed: bool = True
 
         self.fsm.start(State.IDLE)
 
@@ -167,6 +173,7 @@ class StonePet:
         impact = float(ctx.get("impact", 0.0))
         # 落地越重，缓冲时间越长
         self._land_left = max(0.12, min(0.28, impact / 4000.0))
+        self._land_impact = impact
         self.dirty = True
 
     def _update_land(self, dt: float, ctx: dict) -> None:
@@ -251,6 +258,18 @@ class StonePet:
             overlay=self._overlay_name,
         )
         self.pose = pose
+
+        # 6. 逐帧动画：帧索引由物理状态驱动（跳跃高度与动画不会错位）
+        self._sprite_changed = self.sprite.update(
+            dt=dt,
+            state=self.fsm.state,
+            vx=self.physics.vx,
+            vy=self.physics.vy,
+            on_ground=self.physics.on_ground,
+            drowsy=self.brain.drowsy,
+            overlay=self._overlay_name,
+            land_impact=self._land_impact if self.fsm.state is State.LAND else 0.0,
+        )
         self._update_activity(changed)
 
     def _apply_decision(self, decision: Decision) -> None:
@@ -290,14 +309,15 @@ class StonePet:
             or abs(self.physics.vx) > 1.0
             or state in (State.WALK, State.JUMP, State.FALL, State.LAND, State.DRAG)
         )
-        self.dirty = bool(anim_changed or moving)
+        # 帧动画变了也要重绘
+        self.dirty = bool(anim_changed or self._sprite_changed or moving)
 
         max_fps = int(self._get("display.fps", 30))
         if moving:
             self.target_fps = max_fps
         elif state is State.SLEEP:
             self.target_fps = min(max_fps, 12)
-        elif anim_changed:
+        elif anim_changed or self._sprite_changed:
             self.target_fps = min(max_fps, 20)
         else:
             # 画面完全静止时把刷新率降到很低，几乎不占 CPU

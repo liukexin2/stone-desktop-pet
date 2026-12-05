@@ -31,7 +31,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QWidget
 from core.pet import StonePet
 from core.state_machine import State
 from ui.context_menu import build_context_menu
-from ui.renderer import StoneRenderer
+from ui.sprite_renderer import SpriteRenderer
 from ui.settings_window import SettingsDialog
 from utils.config_manager import ConfigManager
 
@@ -41,10 +41,12 @@ GROUND_OFFSET = 6
 CLICK_INTERVAL_MS = 240
 # 抛掷速度上限（像素/秒）
 MAX_THROW_SPEED = 1400.0
-# 形变量化步长：形变变化超过这个值才更新遮罩，减少系统调用
-MASK_SCALE_STEP = 0.04
+# 形变量化步长：形变变化超过这个值才更新遮罩，减少系统调用。
+# 实测 setMask 是跳跃场景最大的开销（占 52% CPU），所以步长要放得够宽：
+# 遮罩只需要「大致盖住身体」，不需要精确跟随每一帧的形变。
+MASK_SCALE_STEP = 0.12
 
-VERSION = "1.0.0"
+VERSION = "1.2.0"
 
 
 class PetWindow(QWidget):
@@ -65,11 +67,14 @@ class PetWindow(QWidget):
         self.setMouseTracking(False)
 
         # ---- 绘制器与宠物 ----
-        self.renderer = StoneRenderer(
+        # 帧渲染器：PNG 帧资源缺失时自动退回矢量绘制，不会黑屏
+        self.renderer = SpriteRenderer(
             float(config.get("pet.width", 140)),
             float(config.get("pet.height", 100)),
         )
         self.resize(self.renderer.window_width, self.renderer.window_height)
+        # 提前把所有帧转成 QPixmap，避免第一次播某个动作时才转换造成卡顿
+        self.renderer.library.warm_up()
 
         screen = self._pick_screen(None)
         geo = screen.availableGeometry()
@@ -85,6 +90,7 @@ class PetWindow(QWidget):
         self._pressing = False
         self._dragging = False
         self._mask_key = None                     # 当前遮罩的签名，None 表示还没设置
+        self._last_clip: Tuple = ()               # 上一次的动作+变体，用于检测切换
         self._press_global = QPointF()
         self._grab_offset = QPointF()
         self._moves: list = []                     # 最近几次拖动采样，用于计算抛掷速度
@@ -189,7 +195,15 @@ class PetWindow(QWidget):
         self.pet.update(dt)
         self._sync_position()
         self._update_mask()
-        if self.pet.dirty:
+
+        # 动作或变体切换时，上一帧的特效（星星 / zzz）可能落在裁剪区之外，
+        # 必须整窗重绘一次才能清干净，否则会留下残影。
+        sprite = self.pet.sprite
+        signature = (sprite.clip, sprite.variant)
+        if signature != self._last_clip:
+            self._last_clip = signature
+            self.update()
+        elif self.pet.dirty:
             self.update()
         self._adapt_timer()
 
@@ -202,9 +216,17 @@ class PetWindow(QWidget):
     # ------------------------------ 绘制 ------------------------------
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt 接口
         painter = QPainter(self)
-        # 先把整块区域清成全透明，杜绝残影和黑底
+        sprite = self.pet.sprite
+        effects = self.renderer.has_effects(sprite.clip, sprite.variant)
+
+        # 只重绘「真正有内容」的区域。窗口比内容大一圈（要给特效留位置），
+        # 但每帧把整块透明区也重绘一遍纯属浪费——跳跃时这部分开销很可观。
+        content = self.renderer.content_rect(effects).toRect()
+        painter.setClipRect(content)
+
+        # 先把重绘区域清成全透明，杜绝残影和黑底
         painter.setCompositionMode(QPainter.CompositionMode_Source)
-        painter.fillRect(self.rect(), Qt.transparent)
+        painter.fillRect(content, Qt.transparent)
         painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
         painter.setRenderHint(QPainter.Antialiasing, True)
 
@@ -215,6 +237,11 @@ class PetWindow(QWidget):
             scale_y=self.pet.physics.scale_y,
             air_height=self.pet.physics.air_height,
             show_shadow=bool(self.config.get("display.show_shadow", True)),
+            clip=sprite.clip,
+            frame=sprite.frame,
+            variant=sprite.variant,
+            variant_frame=0,
+            facing=self.pet.facing,
         )
 
     # ------------------------------ 鼠标交互 ------------------------------
@@ -434,10 +461,16 @@ class PetWindow(QWidget):
         sx = self.pet.physics.scale_x
         sy = self.pet.physics.scale_y
         pose = self.pet.pose
-        # 把形变量化到固定步长，避免每帧都调用系统接口
+        sprite = self.pet.sprite
+        # 签名里**不能**包含帧索引：实测 setMask 是跳跃场景最大的开销
+        # （占 52% CPU），每帧调用一次系统接口代价很高。
+        # 遮罩只需要覆盖「身体 + 阴影 + 特效可能出现的大致区域」，
+        # 特效本身的位置变化不需要精确跟随——给一块固定的特效区就够了。
         key = (
             round(sx / MASK_SCALE_STEP),
             round(sy / MASK_SCALE_STEP),
+            # 只关心「有没有特效」，不关心特效在哪一帧
+            sprite.clip in ("Happy", "Sleep"),
             pose.stars > 0.02,
             pose.zzz > 0.02,
             pose.sweat > 0.02,
@@ -505,4 +538,8 @@ class PetWindow(QWidget):
             "fps": self.pet.target_fps,
             "window": (self.x(), self.y(), self.width(), self.height()),
             "animation": self.pet.anim.animation,
+            "clip": self.pet.sprite.clip,
+            "frame": self.pet.sprite.frame,
+            "variant": self.pet.sprite.variant,
+            "using_sprites": self.renderer.using_sprites,
         }

@@ -23,7 +23,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from utils.config_manager import ConfigManager, default_config_path  # noqa: E402
 
-VERSION = "1.0.0"
+VERSION = "1.2.0"
 LOG_MAX_BYTES = 512 * 1024
 LOG_BACKUP_COUNT = 2
 

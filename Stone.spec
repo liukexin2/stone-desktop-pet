@@ -16,6 +16,27 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(SPECPATH).resolve()
 
+# ---------------------------------------------------------------- 帧动画资源
+# V1.2 的 75 帧 PNG 必须打进包，否则打包版会退回矢量绘制（能跑，但没有逐帧动画）。
+# manifest.json 里记的是「相对 assets/characters/stone 的路径」，
+# 所以这里必须保持目录结构不变，不能把帧平铺到一层。
+ASSET_ROOT = PROJECT_ROOT / "assets" / "characters" / "stone"
+ASSET_DEST = "assets/characters/stone"
+ASSET_DIRS = [
+    "idle", "walk", "jump", "land",
+    "happy", "surprised", "sleepy", "sleep",
+]
+
+asset_datas = [(str(ASSET_ROOT / "manifest.json"), ASSET_DEST)]
+for _sub in ASSET_DIRS:
+    _dir = ASSET_ROOT / _sub
+    if _dir.is_dir():
+        asset_datas.append((str(_dir), f"{ASSET_DEST}/{_sub}"))
+    else:
+        print(f"[Stone.spec] 警告：缺少帧目录 {_dir}，打包版将退回矢量绘制")
+
+# sheets/ 是给人看的精灵表（约 850KB），运行期不读取，不打进包
+
 # 只打包用到的 Qt 模块，排除掉 WebEngine / QML / 3D 等体积大又用不到的组件
 EXCLUDES = [
     "PySide6.QtWebEngineCore",
@@ -75,7 +96,9 @@ analysis = Analysis(
     binaries=[],
     # 把默认配置作为「参考副本」打进包内（位于 _internal/config/）。
     # 程序实际读写的是 exe 旁边的 config/settings.json，首次运行会自动生成。
-    datas=[(str(PROJECT_ROOT / "config" / "settings.json"), "config")],
+    # 帧资源放在 _internal/assets/characters/stone/，
+    # 运行时由 ui/sprite_renderer.py 的 default_asset_dir() 定位（兼容 _MEIPASS 与 exe 旁边的覆盖目录）。
+    datas=[(str(PROJECT_ROOT / "config" / "settings.json"), "config")] + asset_datas,
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

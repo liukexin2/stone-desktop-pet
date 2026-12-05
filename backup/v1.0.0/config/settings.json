@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "pet": {
+    "width": 140,
+    "height": 100,
+    "walk_speed": 90.0,
+    "jump_speed": 820.0,
+    "gravity": 2400.0,
+    "max_fall_speed": 2200.0
+  },
+  "behavior": {
+    "idle_min": 2.0,
+    "idle_max": 6.0,
+    "walk_min": 1.5,
+    "walk_max": 4.5,
+    "jump_probability": 0.2,
+    "walk_probability": 0.65,
+    "auto_sleep": true,
+    "sleep_after": 45.0
+  },
+  "display": {
+    "fps": 30,
+    "show_shadow": true,
+    "click_through": true,
+    "screen": -1
+  },
+  "window": {
+    "x": 642,
+    "y": 663
+  }
+}

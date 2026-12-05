@@ -11,6 +11,8 @@
 | --- | --- |
 | ![八种表情](docs/expressions.png) | ![跳跃形变](docs/jump.png) |
 
+**当前版本：V1.2**（逐帧 PNG 动画 + 物理驱动选帧）
+
 ## 这是什么
 
 Stone 是一个用 Python + PySide6 写的 Windows 桌面宠物。它不是一张贴在桌面上的 GIF，
@@ -25,15 +27,47 @@ Stone 是一个用 Python + PySide6 写的 Windows 桌面宠物。它不是一�
 - **不打扰你**：透明背景、无边框、始终置顶、不显示任务栏图标。
   身体以外的区域鼠标完全穿透，窗口不会挡住你点别的东西。
 - **很省**：纯矢量绘制，没有任何图片素材；画面静止时自动降帧。
-  实测待机 0.4%~1.6% CPU、约 50MB 内存。
+  实测待机 0.2%~0.8% CPU、约 70MB 内存。
+
+## V1.2 的动画系统
+
+V1.2 把动画从「参数平滑」升级成了**真正的逐帧 PNG 序列**（75 帧，256×256 统一画布）。
+最关键的设计是：**帧索引由物理状态驱动，不是定时器机械播放**。
+
+- **Jump**：帧索引由竖直速度直接算出。向上最快 → 拉伸帧；速度归零 → 顶点帧；
+  向下越快 → 下落帧。物理算到哪一帧，画面就是哪一帧，不可能错位。
+- **Land**：只在物理真正落地后才开始播。压缩深度由落地冲击速度决定，重落地压得更扁。
+- **Walk**：播放速度跟随实际水平位移，走得快播得快，停下来动画也停。
+
+实测验证（`python tools/verify_sync.py`）：上升段帧 3→6，顶点帧 6，下落段帧 7→10，
+落地帧与物理落地**同一步**，窗口位置 140/140 步与物理完全一致。
+
+帧序列用 V1.0 的矢量渲染器作母版生成，所以轮廓、描边、三条内部纹理线、五官位置
+在所有帧里天然一致；纹理线画在身体路径内部，跟着形变一起缩放。
+
+| 动作 | 帧数 | 帧率 | 播放方式 | 选帧依据 |
+| --- | ---: | ---: | --- | --- |
+| Idle | 8 | 8 FPS | 循环 | 时间 |
+| Walk | 10 | 14 FPS | 循环 | 时间 × 实际位移 |
+| Jump | 12（含 2 蓄力帧） | 18 FPS | 一次性 | **物理：竖直速度** |
+| Land | 6 | 20 FPS | 一次性 | **物理：落地冲击** |
+| Happy | 8 | 14 FPS | 一次性 | 时间 |
+| Surprised | 6 | 16 FPS | 一次性 | 时间 |
+| Sleepy | 8 | 6 FPS | 循环 | 时间 |
+| Sleep | 8 | 6 FPS | 循环 | 时间 |
+
+待机另有 9 帧变体（眨眼 / 换嘴型 / 歪头 / 换视线），随机触发，避免循环太机械。
+
+V1.0 到 V1.2 的完整改动见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 几个技术上的取舍
 
 - **不用游戏引擎**。物理只有几十行：固定子步积分 + 一个弹簧形变，够用且可预测。
-- **不用图片素材**。全部用 QPainter 实时画，任意缩放不糊，也省掉了素材加载。
-- **核心逻辑零 Qt 依赖**。`core/` 里的物理、行为、状态机都是纯 Python，
+- **核心逻辑零 Qt 依赖**。`core/` 里的物理、行为、状态机、帧动画都是纯 Python，
   能脱离界面跑自动化测试——这也是为什么它敢做 5 分钟随机操作压力测试。
 - **点击穿透用窗口遮罩而不是 `WM_NCHITTEST`**。后者在 Qt 下会被覆盖返回值，实测无效。
+- **阴影不烘进帧**。阴影必须随离地高度变化，烘进帧里的话石头跳起来阴影会跟着离地。
+- **帧资源启动时预加载**。75 帧约 20MB，换来运行期零磁盘读取。
 - **打包用 onedir 而不是 onefile**。启动更快、内存更省，退出后不留临时文件。
 
 ## 快速开始
@@ -41,7 +75,7 @@ Stone 是一个用 Python + PySide6 写的 Windows 桌面宠物。它不是一�
 ### 方式 1：下载可执行文件（推荐）
 
 到 [Releases](https://github.com/liukexin2/stone-desktop-pet/releases) 下载
-`Stone-v1.0.0-win64.zip`，解压到任意目录，双击 `Stone.exe` 即可。
+`Stone-v1.2.0-win64.zip`，解压到任意目录，双击 `Stone.exe` 即可。
 目标机器不需要装 Python。
 
 ### 方式 2：一键脚本
@@ -158,25 +192,32 @@ Stone/
 ├── README.md                本文件
 ├── TEST_REPORT.md           测试报告
 ├── config/
-│   └── settings.json        配置文件
+│   └── settings.json        配置文件（首次运行自动生成）
 ├── core/                    核心逻辑（不依赖 Qt，可单独测试）
 │   ├── pet.py               Stone 本体：粘合物理 / 行为 / 动画 / 状态机
 │   ├── physics.py           二维物理：重力、碰撞、跳跃、落地压扁、空中拉伸
 │   ├── behavior.py          自主行为决策（发呆 / 行走 / 跳跃 / 入睡）
 │   ├── state_machine.py     通用有限状态机
-│   └── animation.py         动画：状态 → 绘制参数，带平滑过渡
+│   ├── animation.py         V1.0 参数动画：帧生成的母版 + 资源缺失时的兜底
+│   └── sprite_animation.py  V1.2 帧动画：帧序列定义、播放控制、物理驱动选帧
 ├── ui/                      界面（依赖 PySide6）
 │   ├── pet_window.py        桌面窗口：透明、置顶、鼠标交互、主循环
-│   ├── renderer.py          QPainter 矢量绘制 Stone 与特效
+│   ├── renderer.py          QPainter 矢量绘制（母版与兜底）
+│   ├── sprite_renderer.py   V1.2 帧渲染器：预加载 PNG、双层缓存、统一锚点
 │   ├── context_menu.py      右键菜单
 │   └── settings_window.py   设置对话框
 ├── utils/
 │   └── config_manager.py    配置读写、校验、损坏恢复
 ├── assets/
-│   ├── characters/          角色预览图与图标（运行时不读取，仅供参考/打包图标）
+│   ├── characters/
+│   │   ├── stone/           V1.2 帧序列（75 帧 PNG + manifest.json + sheets/）
+│   │   ├── stone_*.png      V1.0 静态预览图
+│   │   └── stone.ico        程序图标
 │   └── effects/             特效预览图
 ├── docs/                    README 用的展示图（由 make_docs_images.py 生成）
 ├── tools/                   验证与辅助工具
+│   ├── build_frames.py      生成 PNG 帧序列与 Sprite Sheet（自带素材校验）
+│   ├── verify_sync.py       验证动画帧与物理位置同步
 │   ├── make_docs_images.py  生成 README 展示图（不抓真实桌面，可安全公开）
 │   ├── export_assets.py     导出预览图、图标、表情一览图
 │   ├── capture_desktop.py   抓取含透明窗口的桌面截图
@@ -189,9 +230,12 @@ Stone/
 │   ├── test_behavior.py     行为决策与状态机
 │   ├── test_pet.py          Stone 本体整合（含随机压力测试）
 │   ├── test_config.py       配置系统
+│   ├── test_sprite_animation.py  V1.2 帧动画：物理同步、播放控制、素材规范
 │   ├── test_gui.py          Windows GUI 集成测试（真实窗口）
 │   └── test_exit.py         进程级启动 / 退出 / 单实例测试
+├── backup/v1.0.0/           V1.0 完整备份（代码 + 素材）
 ├── logs/                    运行日志与验证截图（自动生成，已被 .gitignore 排除）
+├── CHANGELOG.md             V1.0 → V1.2 修改记录
 ├── LICENSE                  MIT 许可证
 └── CONTRIBUTING.md          贡献指南
 ```
@@ -214,16 +258,30 @@ IDLE ──决策: 走──▶ WALK ──走够了 / 撞墙──▶ IDLE
   └──鼠标按下拖动──▶ DRAG ──松手──▶ FALL / IDLE
 ```
 
-**动画过渡**：每种动画对应一组目标参数（睁眼程度、笑眼、惊讶、腮红、嘴角、张嘴、
-身体倾斜、上下浮动、星星、汗滴、zzz），当前参数用指数平滑逼近目标参数，
-所以状态切换是渐变的，不会突然跳变。走路摇晃、呼吸起伏、眨眼这些「程序化动画」
-按时间叠加在上面。
+**动画系统（V1.2）**：
+
+帧动画由 `core/sprite_animation.py` 的 `SpriteAnimator` 驱动。它把动作分两类处理：
+
+- **物理驱动（Jump / Land）**：帧索引由物理量直接算出，不走定时器。
+  Jump 按竖直速度在「上升 → 顶点 → 下落」之间选帧；Land 只在物理落地后播，
+  压缩深度由落地冲击速度决定。
+- **时间驱动（其余）**：按帧率播。Walk 的播放速度额外乘上实际水平位移，
+  走得快播得快，停下来动画也停。Idle 会随机插入眨眼 / 换嘴型 / 歪头 / 换视线。
+
+帧资源在启动时全部预加载（75 帧，约 20MB），运行期零磁盘读取。
+`ui/sprite_renderer.py` 用双层缓存：加载时存 QImage（无 GUI 环境也能用），
+首次绘制时才转成 QPixmap（实测比 QImage 快 2.1 倍）并缓存。
+
+V1.0 的 `core/animation.py`（Pose 参数平滑）没有删除，它现在是帧生成的**母版**
+和 PNG 资源缺失时的**兜底**——删掉 `assets/characters/stone/` 程序也不会黑屏。
 
 **性能设计**：
 
-- 画面静止时自动降帧（最低到 5 FPS），只在参数变化超过阈值时才重绘。
+- 画面静止时自动降帧（最低到 5 FPS），只在帧或参数变化时才重绘。
+- `paintEvent` 只重绘有内容的区域，不重绘整块透明画布。
 - 物理用固定子步（最大 1/60 秒），卡顿后也不会穿地。
-- 窗口遮罩只在形变或特效变化时更新，不每帧调用系统接口。
+- 窗口遮罩只在「有没有特效」变化时更新，量化步长放宽到 0.12——
+  实测 `setMask` 是跳跃场景最大的开销（占 52% CPU），每帧调用系统接口代价很高。
 - 没有任何后台线程，没有常驻的临时对象。
 
 ## 七、测试
@@ -233,15 +291,22 @@ pip install pytest
 python -m pytest tests -q
 ```
 
-共 88 项测试，全部通过。详见 `TEST_REPORT.md`。
+共 **119 项测试**（V1.0 的 88 项 + V1.2 帧动画 31 项），全部通过。详见 `TEST_REPORT.md`。
 
 另外有几个「真实环境」验证工具（需要 Windows 桌面）：
 
 ```bat
-python tools/verify_desktop.py     # 透明窗口是否真的透明
-python tools/verify_input.py       # 真实鼠标点击 / 拖动 / 穿透
-python tools/verify_startup.py     # 真实启动 → 运行 → 关闭
-python tools/measure_perf.py       # CPU 与内存实测
+python tools/verify_sync.py         # 动画帧与物理位置是否同步（V1.2 最关键）
+python tools/verify_desktop.py      # 透明窗口是否真的透明
+python tools/verify_input.py        # 真实鼠标点击 / 拖动 / 穿透
+python tools/verify_startup.py      # 真实启动 → 运行 → 关闭
+python tools/measure_perf.py        # CPU 与内存实测
+```
+
+重新生成帧素材（改了帧定义或 Pose 参数之后）：
+
+```bat
+python tools/build_frames.py        # 生成 75 帧 PNG + Sprite Sheet，自带素材校验
 ```
 
 ## 八、打包
@@ -265,6 +330,17 @@ python -m PyInstaller Stone.spec --noconfirm
 - 采用 onedir（目录）模式而不是 onefile（单文件）：启动更快、内存更省、退出后不留临时文件。
 - 排除了 WebEngine / QML / 3D / 多媒体等用不到的 Qt 模块，体积更小。
 - 不使用 UPX 压缩（会拖慢启动，且容易被杀毒软件误报）。
+- **V1.2 的 75 帧 PNG 会打进包**（位于 `_internal\assets\characters\stone\`），
+  打包版启动时同样预加载全部帧，运行期零磁盘读取。
+  `sheets\`（给人看的精灵表，约 850KB）运行期用不到，不打进包。
+- 帧资源查找顺序（`ui/sprite_renderer.py` 的 `default_asset_dir()`）：
+  1. 环境变量 `STONE_ASSET_DIR`；
+  2. **exe 旁边**的 `assets\characters\stone\`（里面只要有 `manifest.json` 就优先用它，
+     可以放自己的一套帧覆盖内置资源，等于换皮肤）；
+  3. 包内 `_internal\assets\characters\stone\`；
+  4. 开发运行时项目里的 `assets\characters\stone\`。
+  任何一级都找不到时会自动退回 V1.0 的矢量绘制，程序照常运行，不会黑屏。
+
 
 ## 九、已知限制
 
@@ -276,8 +352,14 @@ python -m PyInstaller Stone.spec --noconfirm
   如果你反而希望整个窗口都接收鼠标，可以在设置里关掉「点击穿透」。
 - 参考图里的地面线条和小草没有画：窗口跟着 Stone 一起移动，地面装饰留在原地会显得错位，
   所以用一块随高度变化的阴影代替。
-- 性能数据是在测试机（i7 级别，Win10 19045）上实测的，没有在 ThinkPad X240 上跑过，
-  老机器上 CPU 占用会更高一些。
+- 性能数据是在测试机（i7 级别，Win10 19045）上实测的，没有在 ThinkPad X240 上跑过。
+  老机器上 CPU 占用会更高（按经验 1.5~2.5 倍）；连续跳跃场景在 X240 上可能达到 15~20%。
+- **连续跳跃的 CPU 占用比 V1.0 高**（8~9.6% vs 4.68%）：窗口从 252×179 变成 256×256，
+  重绘面积增加 45%。这是「连续不停跳」的极端场景，实际使用中跳跃是间歇的
+  （自主行为混合场景只有 0~1%，与 V1.0 持平）。
+- 内存比 V1.0 高 20MB（70MB vs 50MB）：预加载 75 帧 PNG 的代价，换来运行期零磁盘读取。
+  仍在 100MB 目标内。
+- 帧资源缺失时程序会退回 V1.0 的矢量绘制（不会黑屏），但就没有逐帧动画了。
 
 ## 十、许可证
 
