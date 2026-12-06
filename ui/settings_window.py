@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 
 from utils.config_manager import ConfigManager
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 BASE_W, BASE_H = 140, 100
 SIZE_PRESETS = (50, 75, 100, 125, 150)
 

@@ -1,9 +1,48 @@
 # Stone 桌面宠物 —— 测试报告
 
-**版本：V1.3.0**（512 高清素材 + 计时器/提醒/备忘录/待办 + 侧边栏设置 + U 盘便携版）
+**版本：V1.3.1**（V1.3.0 完整功能版 + 退出行为修复）
 
-> 版本说明：任务书把上一版称为 V1.1，但本仓库实际已发布的是 `v1.2.0`（逐帧动画版）。
-> 经确认，本次完整功能版发布为 **v1.3.0**，保留 `v1.0.0` / `v1.2.0` 的标签与 Release 不动。
+> 本次是 bug 修复版本，保留 `v1.3.0` 的标签与 Release 不动。
+> 下方 V1.3.0 的完整测试数据继续有效，本节先补充 V1.3.1 的修复验证。
+
+## 零、V1.3.1 退出行为修复验证（2026-12-06）
+
+### 缺陷与根因
+
+| 项目 | 内容 |
+| --- | --- |
+| 现象 | 打开「关于 Stone」窗口后，点 OK 或点窗口 X，整个 Stone 程序连同其它窗口一起退出；设置 / 计时器 / 提醒 / 备忘录 / 待办窗口同样 |
+| 复现证据 | U 盘日志 `G:\Stone_Portable\_internal\logs\stone.log` 08:07–08:09 连续 5 次「启动 → 退出 → 再启动」，无任何异常记录（正常 quit，不是崩溃） |
+| 根因 | 主窗口是 `Qt.Tool`，Qt 不把它算作「最后一个窗口」；`setQuitOnLastWindowClosed(True)` 使关闭普通对话框时 Qt 直接 `quit()` 结束整个应用 |
+| 最小复现 | `Qt.Tool` 主窗口 + `QMessageBox`，关闭对话框后 `app.exec()` 立即返回，`STILL_RUNNING` 心跳不打印 |
+
+### 修复
+
+- `main.py`：新增 `configure_application()`，生产启动与自动化验证共用同一份配置；退出策略改为 `setQuitOnLastWindowClosed(False)`
+- `ui/pet_window.py`：`closeEvent` 忽略一切外部关闭请求，只有主动 `shutdown()` 才允许关闭
+- 代码中 `app.quit()` 只保留在 `shutdown()` 一处，唯一触发入口是右键菜单「退出程序」→ `action_quit()`
+
+### 验证结果
+
+| 项目 | 结果 |
+| --- | --- |
+| 全量 pytest | 139 项全部通过（新增 4 项） |
+| 阴性对照 | 把策略改回 `True`，最小复现测试如期失败（`STILL_RUNNING` 缺失），证明测试确实能抓到 bug |
+| 进程级回归 | 依次打开并关闭「关于 / 设置 / 计时器 / 提醒 / 备忘录 / 待办 / 右键菜单」7 类窗口后程序仍运行；触发菜单「退出程序」干净退出 |
+| 真实进程 · 点 OK | 源码版 PASS；U 盘便携版 PASS |
+| 真实进程 · 点 X / WM_CLOSE | 源码版 PASS；U 盘便携版 PASS |
+| 外部 WM_CLOSE 主窗口 | PASS，程序不退出 |
+| U 盘 exe 一致性 | U 盘 / dist / release 三处 `Stone.exe` SHA256 完全一致 |
+| U 盘 17 项便携验证 | 全部通过（启动、75 帧、配置便携路径、旧日志兼容、重启、数据持久化、退出无残留） |
+| U 盘用户数据保护 | 部署前后 `settings.json` / `stone_data.json` 时间戳与内容均未改变 |
+
+### 新增测试文件
+
+- `tests/_windows_driver.py`：进程级回归驱动
+- `tests/test_exit.py`：新增 4 项测试（2 项进程级 + 最小复现 + 静态兜底）
+- `tools/verify_exit_behavior.py`：用真实 Windows 消息验证（源码版 / 便携版 exe 通吃）
+
+---
 
 ## 一、测试环境
 

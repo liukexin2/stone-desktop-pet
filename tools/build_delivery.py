@@ -57,13 +57,13 @@ def main() -> int:
     copy_dir(PORTABLE, OUT / "release" / "Stone_Portable")
 
     (OUT / "README.md").write_text(
-        "# Stone 桌面宠物 V1.3.0 —— 最终交付目录\n\n"
-        "> 版本说明：任务书中目录名为 Stone_V1.2，但上一版已作为 v1.2.0 发布，\n"
-        "> 本次经确认发布为 v1.3.0，故目录相应命名为 Stone_V1.3。\n\n"
+        "# Stone 桌面宠物 V1.3.1 —— 最终交付目录\n\n"
+        "> V1.3.1 是 V1.3.0 完整功能版的退出行为修复版；\n"
+        "> v1.3.0 及更早的标签与 Release 均保留不动。\n\n"
         "- `source/` 完整项目源代码（含 tools/、打包配置、一键脚本）\n"
         "- `docs/` 中文使用说明书、修改记录、界面截图\n"
         "- `assets/` 75 帧 512 高清 PNG、76 个 SVG、9 张 Sprite Sheet\n"
-        "- `tests/` 135 项自动化测试\n"
+        "- `tests/` 139 项自动化测试\n"
         "- `release/Stone_Portable/` 可直接放 U 盘运行的便携版\n"
         "- `TEST_REPORT.md` 测试报告，第七节是完整交付清单\n\n"
         "同一份便携版也已部署到 `G:\\Stone_Portable\\`。\n",

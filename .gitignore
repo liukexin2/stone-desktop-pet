@@ -13,8 +13,7 @@ htmlcov/
 # ---- 打包产物（体积大，由 Release 附件分发）----
 build/
 dist/
-dist_v1.2/
-dist_v1.3/
+dist_v*/
 Stone_V1.3/
 *.spec.bak
 

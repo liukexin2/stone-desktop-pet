@@ -12,7 +12,7 @@
 | --- | --- |
 | ![八种表情](docs/expressions.png) | ![跳跃形变](docs/jump.png) |
 
-**当前版本：V1.3.0**（512 高清逐帧动画 + 实用功能 + 侧边栏设置 + U 盘便携版）
+**当前版本：V1.3.1**（512 高清逐帧动画 + 实用功能 + 侧边栏设置 + U 盘便携版）
 
 完整使用说明见 **[docs/USER_MANUAL.md](docs/USER_MANUAL.md)**。
 
@@ -88,7 +88,7 @@ V1.0 到 V1.2 的完整改动见 [CHANGELOG.md](CHANGELOG.md)。
 ### 方式 1：下载可执行文件（推荐）
 
 到 [Releases](https://github.com/liukexin2/stone-desktop-pet/releases) 下载
-`Stone-v1.3.0-win64.zip`，解压后进入 `Stone_Portable\`，双击 `Stone.exe` 即可。
+`Stone-v1.3.1-win64.zip`，解压后进入 `Stone_Portable\`，双击 `Stone.exe` 即可。
 目标机器不需要装 Python、不需要联网、不需要管理员权限。
 **拷走时请复制整个 `Stone_Portable` 文件夹**，不要只拷 exe。
 

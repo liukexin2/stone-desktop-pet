@@ -24,10 +24,10 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from utils.config_manager import DEFAULT_CONFIG  # noqa: E402
 
-SOURCE = PROJECT_ROOT / "dist_v1.3" / "Stone"
+SOURCE = Path(os.environ.get("STONE_DIST_DIR", str(PROJECT_ROOT / "dist_v1.3" / "Stone")))
 DEFAULT_TARGET = PROJECT_ROOT / "release" / "Stone_Portable"
 
-README_TEXT = """Stone 桌面宠物 V1.3.0 —— 便携版
+README_TEXT = """Stone 桌面宠物 V1.3.1 —— 便携版
 ================================
 
 直接双击 Stone.exe 即可运行。不需要安装 Python、不需要联网、不需要管理员权限。

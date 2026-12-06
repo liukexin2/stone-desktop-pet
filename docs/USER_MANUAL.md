@@ -1,4 +1,4 @@
-# Stone 桌面宠物 —— 使用说明书（V1.3.0）
+# Stone 桌面宠物 —— 使用说明书（V1.3.1）
 
 > **一句话定位**：一只可以陪伴你，也能帮你管理日常时间的小石头。
 
@@ -250,4 +250,4 @@ Stone 身体以外的区域默认**鼠标穿透**——不会挡住你点桌面�
 
 ---
 
-*Stone V1.3.0 · 开源地址：github.com/liukexin2/stone-desktop-pet*
+*Stone V1.3.1 · 开源地址：github.com/liukexin2/stone-desktop-pet*

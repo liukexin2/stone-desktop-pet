@@ -52,7 +52,7 @@ MAX_THROW_SPEED = 1400.0
 # 遮罩只需要「大致盖住身体」，不需要精确跟随每一帧的形变。
 MASK_SCALE_STEP = 0.12
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 
 
 class PetWindow(QWidget):
@@ -668,11 +668,16 @@ class PetWindow(QWidget):
         self.setMask(region)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
-        self.shutdown()
-        event.accept()
+        # 主窗口是无边框 Qt.Tool 窗口，没有系统关闭按钮，也不允许外部
+        # （Alt+F4 / 程序化 close()）结束程序。唯一合法的退出路径是
+        # 右键菜单「退出程序」→ action_quit() → shutdown()。
+        if self._shutting_down:
+            event.accept()
+        else:
+            event.ignore()
 
     def shutdown(self) -> None:
-        """保存状态、停止定时器并退出应用。"""
+        """保存状态、停止定时器并退出应用（只由右键「退出程序」调用）。"""
         if self._shutting_down:
             return
         self._shutting_down = True
@@ -691,7 +696,7 @@ class PetWindow(QWidget):
         """停止定时器并断开信号连接（退出或测试清理时调用）。"""
         self._timer.stop()
         self._click_timer.stop()
-        # 关掉辅助窗口，否则 QApplication 会因为还有可见窗口而无法退出
+        # 退出前关掉辅助窗口，避免退出瞬间还留着可见窗口
         for window in (
             self.bubble, self.name_tag,
             self._timer_window, self._reminder_window,

@@ -1,5 +1,31 @@
 # 修改记录
 
+## V1.3.0 → V1.3.1（退出行为修复）
+
+> 本次是 bug 修复版，保留 `v1.3.0` 的标签与 Release 不动。
+
+### 修复
+
+- **关闭「关于 / 设置 / 计时器 / 提醒 / 备忘录 / 待办」等任意子窗口，会导致整个程序退出**（点 OK 和点窗口 X 都会触发）。
+- 根因：主窗口是 `Qt.Tool`（无边框、不进任务栏），Qt 不把它算作「最后一个窗口」；
+  而 `main.py` 设了 `setQuitOnLastWindowClosed(True)`，于是关闭普通对话框时 Qt 认为
+  最后一个窗口被关掉，直接 `quit()`，桌宠连同所有窗口一起结束。
+- 修复：`main.py` 抽出 `configure_application()`（生产与自动化验证共用），把退出策略
+  设为 `setQuitOnLastWindowClosed(False)`；`PetWindow.closeEvent` 忽略一切外部关闭请求，
+  只有主动 `shutdown()` 才允许关闭。现在**只有右键菜单「退出程序」能结束程序**。
+
+### 测试
+
+- 新增 `tests/_windows_driver.py`：进程级回归，依次打开并关闭 7 类窗口后程序仍运行，
+  且只有右键菜单里的「退出程序」动作能干净退出。
+- 新增最小复现测试 `test_quit_policy_keeps_event_loop_alive`：Qt.Tool 主窗口 + 模态对话框，
+  关闭对话框后事件循环必须继续；把策略改回 `True` 时该测试会失败（已做阴性对照）。
+- 新增 `tools/verify_exit_behavior.py`：对真实进程用 Windows 消息关闭「关于」窗口、
+  外部关闭主窗口，验证程序不退出（用于 U 盘便携版实测）。
+- 全量测试 **139 项全部通过**。
+
+---
+
 ## V1.2.0 → V1.3.0
 
 > 版本说明：上一阶段已把「逐帧动画升级」发布为 `v1.2.0`（GitHub Release + 标签）。

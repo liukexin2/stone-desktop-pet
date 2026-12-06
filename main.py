@@ -23,7 +23,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from utils.config_manager import ConfigManager, default_config_path  # noqa: E402
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 LOG_MAX_BYTES = 512 * 1024
 LOG_BACKUP_COUNT = 2
 
@@ -106,7 +106,21 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--reset-config", action="store_true", help="恢复默认配置后启动")
     parser.add_argument("--allow-multiple", action="store_true", help="允许运行多个实例")
     parser.add_argument("--version", action="store_true", help="打印版本号并退出")
+    # 自动化验证用：启动后自动弹出「关于」窗口，便于外部脚本确认关闭子窗口
+    # 不会让整个程序退出。默认不启用，帮助里也不显示，不影响正常使用。
+    parser.add_argument("--selftest-about", action="store_true", help=argparse.SUPPRESS)
     return parser.parse_args(argv)
+
+
+def configure_application(app) -> None:
+    """应用级设置：生产启动与自动化验证共用同一份，避免退出策略不一致。"""
+    app.setApplicationName("Stone")
+    app.setApplicationVersion(VERSION)
+    # 主窗口是 Qt.Tool（无边框、不进任务栏），Qt 不把它算作「最后一个窗口」。
+    # 如果这里保持 True，关闭「关于 / 设置 / 计时器」这类普通对话框时 Qt 会认为
+    # 最后一个窗口被关掉，直接 quit()，整个桌宠连同所有窗口一起退出。
+    # 因此必须关掉这个行为：只有右键菜单「退出程序」显式调用 app.quit() 才结束。
+    app.setQuitOnLastWindowClosed(False)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -140,13 +154,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     app = QApplication(sys.argv)
-    app.setApplicationName("Stone")
-    app.setApplicationVersion(VERSION)
-    # 关闭窗口即退出，避免进程残留
-    app.setQuitOnLastWindowClosed(True)
+    configure_application(app)
 
     window = PetWindow(config)
     window.show()
+    if args.selftest_about:
+        from PySide6.QtCore import QTimer
+
+        QTimer.singleShot(800, window.action_about)
     logger.info("Stone 已启动，配置文件：%s", default_config_path())
 
     return app.exec()
