@@ -12,9 +12,9 @@
 | --- | --- |
 | ![八种表情](docs/expressions.png) | ![跳跃形变](docs/jump.png) |
 
-**当前最新稳定版本：V1.3.1**（512 高清逐帧动画 + 实用功能 + 侧边栏设置 + U 盘便携版；含完整贴图修复与退出行为修复，与 U 盘便携版一致）
+**当前最新稳定版本：V1.4.0**（新增开机自启动 + Windows 安装包；体积 115MB → 53.7MB；512 高清逐帧动画、实用功能、侧边栏设置、U 盘便携版全部保留）
 
-完整使用说明见 **[docs/USER_MANUAL.md](docs/USER_MANUAL.md)**。
+完整使用说明见 **[docs/USER_MANUAL.md](docs/USER_MANUAL.md)**，改动记录见 **[CHANGELOG.md](CHANGELOG.md)**。
 
 ## 这是什么
 
@@ -85,14 +85,23 @@ V1.0 到 V1.2 的完整改动见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 快速开始
 
-### 方式 1：下载可执行文件（推荐）
+### 方式 1：下载安装包（推荐长期使用）
 
 到 [Releases](https://github.com/liukexin2/stone-desktop-pet/releases) 下载
-`Stone-v1.3.1-win64.zip`，解压后进入 `Stone_Portable\`，双击 `Stone.exe` 即可。
+`Stone_Setup.exe`（18.29 MiB），双击按向导安装。默认装到 `%LOCALAPPDATA%\Programs\Stone`，
+**不需要管理员权限**；桌面 / 开始菜单快捷方式与开机自启动都可以自己勾选（自启动默认关闭）。
+卸载在「控制面板 → 应用 → Stone」，卸载时会问你是否保留数据。
+
+### 方式 2：下载便携版（U 盘 / 免安装）
+
+下载 `Stone_Portable.zip`（解压后 53.7MB），解压后进入 `Stone_Portable\`，双击 `Stone.exe` 即可。
 目标机器不需要装 Python、不需要联网、不需要管理员权限。
 **拷走时请复制整个 `Stone_Portable` 文件夹**，不要只拷 exe。
 
-### 方式 2：一键脚本
+两种形态共享同一套程序与核心逻辑，只是发行方式不同：安装版固定装在本地，
+便携版整个文件夹跟着 U 盘走。
+
+### 方式 3：一键脚本
 
 ```bat
 git clone https://github.com/liukexin2/stone-desktop-pet.git
@@ -109,7 +118,21 @@ pip install -r requirements.txt
 python main.py
 ```
 
-技术栈：Python 3.11+ / PySide6 / QPainter / QTimer / 自研轻量二维物理 / PyInstaller。
+技术栈：Python 3.11+ / PySide6 / QPainter / QTimer / 自研轻量二维物理 / PyInstaller / Inno Setup。
+
+## 开机自启动（V1.4.0 新增，默认关闭）
+
+右键 → 设置 → 基本设置 → 「开机自启动」。当前用户级，**不需要管理员权限**，
+不使用 `autorun.inf`，不把程序复制到电脑本地。
+
+- **安装版**：登录 Windows 后自动启动。升级或移动安装目录后，程序启动时会自动修正
+  过期的自启动路径，**开关状态不变**。
+- **便携版（U 盘）**：登录时自动识别 U 盘里的 Stone 并启动；**登录之后才插 U 盘也会自动启动**。
+  引导器扫描所有可移动盘，按「`Stone.exe` + 包内 `manifest.json`」这套目录特征识别，
+  **不写死盘符**，盘符变了照样能找到。
+- 开关状态**一律读系统实际值**，不缓存，保证与系统一致；写入时固定用 `Stone` 这个值名
+  并先清理旧值，**不会产生重复项**。
+- 关闭开关会同时删掉自启动项、引导器与配置，并通知常驻引导器自行退出，**不留失效入口**。
 
 ## 二、Windows 环境安装教程
 
@@ -386,8 +409,16 @@ python -m PyInstaller Stone.spec --noconfirm
   （自主行为混合场景只有 0~1%，与 V1.0 持平）。
 - V1.3 换成 512 高清帧后，QPixmap 缓存约 78MB（V1.2 的 256 帧约 20MB）。
   转换完会释放 QImage，不会两份并存；老机器可用 `STONE_SPRITE_CACHE_SCALE=0.75`。
-  便携版实测空闲 0.34% CPU / 126.3MB，动画播放 2.07% CPU / 126.4MB，
-  从 U 盘冷启动 1.85~2.88 秒。
+  **V1.4.0 实测（U 盘便携版）**：空闲 1.21% CPU / 126.5MB，动画播放 2.93% CPU / 126.5MB，
+  从 U 盘冷启动 2.68 秒（首次冷启动含 U 盘读取约 8.3 秒）。
+- **体积**：V1.4.0 把便携版目录从 115MB 压到 **53.7MB**（打包条目 257 → 129），Windows 安装包
+  **18.29 MiB**。注意这两个数字量级不同——安装包 18.29 MiB 是压缩后的下载体积，
+  安装后占用是 53.7MB。详见 [docs/SIZE_ANALYSIS.md](docs/SIZE_ANALYSIS.md)。
+- **安装包向导界面是英文的**：制作时官方 `jrsoftware.org` 下载源全部返回 404，
+  拿不到 `ChineseSimplified.isl` 语言文件；快捷方式与自启动选项的文字是中文。
+- **自启动尚未在真实重启登录场景下验证**：已用脚本实测引导器能被 `wscript.exe` 拉起、
+  能识别 U 盘、能启动 Stone、不重复启动、`stop.flag` 能让它自退出，
+  但没有真的注销 / 重启过一遍。真实 U 盘插拔事件同样只用脚本模拟。
 - 帧资源缺失时程序会退回 V1.0 的矢量绘制（不会黑屏），但就没有逐帧动画了。
 - 「动画特效」开关控制星星 / 汗滴 / zzz / 腮红，对矢量绘制与特效命中区域生效；
   PNG 帧里烘进的装饰不变（Happy / Sleep 帧上的星星和 zzz 仍会显示）。

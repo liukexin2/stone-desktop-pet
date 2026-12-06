@@ -23,7 +23,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from utils.config_manager import ConfigManager, default_config_path  # noqa: E402
 
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 LOG_MAX_BYTES = 512 * 1024
 LOG_BACKUP_COUNT = 2
 
@@ -106,9 +106,22 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--reset-config", action="store_true", help="恢复默认配置后启动")
     parser.add_argument("--allow-multiple", action="store_true", help="允许运行多个实例")
     parser.add_argument("--version", action="store_true", help="打印版本号并退出")
+    parser.add_argument(
+        "--autostart",
+        action="store_true",
+        help="由开机自启动引导器调用（内部使用，不影响正常使用）",
+    )
+    parser.add_argument(
+        "--disable-autostart",
+        action="store_true",
+        help="清除开机自启动配置后退出（卸载程序调用）",
+    )
     # 自动化验证用：启动后自动弹出「关于」窗口，便于外部脚本确认关闭子窗口
     # 不会让整个程序退出。默认不启用，帮助里也不显示，不影响正常使用。
     parser.add_argument("--selftest-about", action="store_true", help=argparse.SUPPRESS)
+    # 自动化验证用：依次打开计时器 / 提醒 / 备忘录 / 待办 / 设置五个窗口，
+    # 用于确认打包版（裁剪依赖后）所有功能窗口都能正常创建。
+    parser.add_argument("--selftest-windows", action="store_true", help=argparse.SUPPRESS)
     return parser.parse_args(argv)
 
 
@@ -129,9 +142,28 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Stone {VERSION}")
         return 0
 
+    if args.disable_autostart:
+        # 卸载程序调用：只清理自启动配置，不启动界面、不写日志目录
+        from core.autostart import AutostartManager
+
+        status = AutostartManager().disable()
+        print(status.detail)
+        return 0
+
     setup_logging()
     install_excepthook()
     logger = logging.getLogger("stone")
+
+    # 自启动路径自愈：覆盖升级或移动安装目录后，Run 项里的路径会过期。
+    # 这里只修正路径，不改变用户的开关状态。
+    try:
+        from core.autostart import AutostartManager
+
+        status = AutostartManager().sync_if_enabled()
+        if status.enabled:
+            logger.info("开机自启动已启用（%s）", status.mode)
+    except Exception as exc:  # noqa: BLE001 - 自启动异常不能影响正常启动
+        logger.warning("同步开机自启动状态失败：%s", exc)
 
     if not acquire_single_instance(args.allow_multiple):
         print("Stone 已经在运行了。右键菜单里可以退出它。")
@@ -162,6 +194,13 @@ def main(argv: list[str] | None = None) -> int:
         from PySide6.QtCore import QTimer
 
         QTimer.singleShot(800, window.action_about)
+    if args.selftest_windows:
+        from PySide6.QtCore import QTimer
+
+        tools = ["timer", "reminder", "memo", "todo"]
+        for index, tool in enumerate(tools):
+            QTimer.singleShot(1200 + index * 500, lambda t=tool: window._open_tool(t))
+        QTimer.singleShot(1200 + len(tools) * 500, window.action_settings)
     logger.info("Stone 已启动，配置文件：%s", default_config_path())
 
     return app.exec()

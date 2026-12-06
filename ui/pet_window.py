@@ -13,7 +13,9 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
+import sys
 import time
 from ctypes import wintypes
 from pathlib import Path
@@ -52,7 +54,7 @@ MAX_THROW_SPEED = 1400.0
 # 遮罩只需要「大致盖住身体」，不需要精确跟随每一帧的形变。
 MASK_SCALE_STEP = 0.12
 
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 
 
 class PetWindow(QWidget):
@@ -147,8 +149,63 @@ class PetWindow(QWidget):
                 signal.connect(slot)
                 self._screen_slots.append((signal, slot))
 
+        # ---- 便携模式：程序所在的可移动盘消失时提醒并优雅退出 ----
+        self._media_root: str | None = None
+        self._media_failures = 0
+        self._media_timer = QTimer(self)
+        self._media_timer.setInterval(5000)
+        self._media_timer.timeout.connect(self._check_media)
+        if getattr(sys, "frozen", False):
+            try:
+                from core.autostart import is_removable
+
+                exe = Path(sys.executable).resolve()
+                if is_removable(exe):
+                    self._media_root = os.path.splitdrive(str(exe))[0] + "\\"
+                    self._media_timer.start()
+            except Exception:  # noqa: BLE001 - 保护性功能，失败不影响正常运行
+                self._media_root = None
+
         self._sync_position()
         self._update_mask(force=True)
+
+    # ------------------------------ 便携盘保护 ------------------------------
+    def _media_available(self) -> bool:
+        """程序所在盘是否仍可访问。U 盘偶发瞬时锁，所以重试两次。"""
+        root = self._media_root
+        if not root:
+            return True
+        for _ in range(2):
+            try:
+                if os.path.isdir(root):
+                    return True
+            except OSError:
+                pass
+            time.sleep(0.2)
+        return False
+
+    def _check_media(self) -> None:
+        """便携模式：可移动盘被强制拔出后，提醒并优雅退出。
+
+        Windows 通常会阻止拔出正在使用的 U 盘（Stone.exe 与 DLL 正被占用）；
+        这里是强制拔出后的兜底，避免程序在文件已不可访问的状态下继续运行。
+        连续 3 次（约 15 秒）失败才动作，避免瞬时锁导致误判。
+        """
+        if not self._media_root:
+            return
+        if self._media_available():
+            self._media_failures = 0
+            return
+        self._media_failures += 1
+        if self._media_failures < 3:
+            return
+        self._media_timer.stop()
+        logging.getLogger("stone").warning("程序所在的可移动盘已不可访问，Stone 将退出")
+        try:
+            self.bubble.show_message("U 盘已被拔出，Stone 即将退出。", self.x(), self.y(), 8000, [])
+        except Exception:  # noqa: BLE001 - 提醒失败也要照常退出
+            pass
+        QTimer.singleShot(2500, self.shutdown)
 
     # ------------------------------ 屏幕与边界 ------------------------------
     def _pick_screen(self, pos: Optional[QPoint]) -> QScreen:
@@ -696,6 +753,7 @@ class PetWindow(QWidget):
         """停止定时器并断开信号连接（退出或测试清理时调用）。"""
         self._timer.stop()
         self._click_timer.stop()
+        self._media_timer.stop()
         # 退出前关掉辅助窗口，避免退出瞬间还留着可见窗口
         for window in (
             self.bubble, self.name_tag,

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QMessageBox,
     QPushButton,
     QSpinBox,
     QStackedWidget,
@@ -27,9 +28,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.autostart import MODE_PORTABLE, AutostartManager
 from utils.config_manager import ConfigManager
 
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 BASE_W, BASE_H = 140, 100
 SIZE_PRESETS = (50, 75, 100, 125, 150)
 
@@ -51,6 +53,7 @@ class SettingsDialog(QDialog):
         self.config = config
         self.on_backup = on_backup
         self.on_restore = on_restore
+        self._autostart = AutostartManager()
         self.setWindowTitle(f"Stone {VERSION} 设置")
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.resize(620, 480)
@@ -120,6 +123,15 @@ class SettingsDialog(QDialog):
         form.addRow(self._check("display.mouse_interaction", "响应鼠标互动"))
         form.addRow(self._check("display.show_name", "在桌宠上方显示名字"))
         form.addRow(self._check("display.show_bubble", "显示提醒 / 计时气泡"))
+
+        # 开机自启动：立即生效，状态一律读系统实际值，因此不走配置绑定器
+        self.autostart_check = QCheckBox("开机自启动（登录 Windows 后自动运行）")
+        self.autostart_check.toggled.connect(self._on_autostart_toggled)
+        form.addRow(self.autostart_check)
+        self.autostart_note = QLabel()
+        self.autostart_note.setWordWrap(True)
+        self.autostart_note.setStyleSheet("color: #57606a; font-size: 12px;")
+        page.layout().addWidget(self.autostart_note)
 
         # ---- Stone 外观 ----
         page = self._page("Stone 外观")
@@ -286,6 +298,40 @@ class SettingsDialog(QDialog):
         percent = int(round(ratio * 100))
         index = self.size_combo.findData(percent if abs(ratio - hratio) < 0.02 else 0)
         self.size_combo.setCurrentIndex(max(0, index))
+
+        self._refresh_autostart()
+
+    # ------------------------------ 开机自启动 ------------------------------
+    def _refresh_autostart(self) -> None:
+        """开关状态一律读系统实际值，保证与系统一致（不缓存到配置）。"""
+        if not hasattr(self, "autostart_check"):
+            return
+        status = self._autostart.status()
+        self.autostart_check.blockSignals(True)
+        self.autostart_check.setChecked(status.enabled)
+        self.autostart_check.setEnabled(status.supported)
+        self.autostart_check.blockSignals(False)
+        if not status.supported:
+            self.autostart_note.setText("当前环境不支持开机自启动。")
+        elif status.mode == MODE_PORTABLE:
+            self.autostart_note.setText(
+                "便携模式：登录时自动识别 U 盘里的 Stone，登录后才插入 U 盘也会自动启动；"
+                "不写死盘符，也不需要把程序复制到电脑本地。"
+            )
+        else:
+            self.autostart_note.setText(
+                "本地安装模式：登录 Windows 后自动启动；更新程序或移动安装目录后会自动修正路径。"
+            )
+
+    def _on_autostart_toggled(self, checked: bool) -> None:
+        status = self._autostart.enable() if checked else self._autostart.disable()
+        if status.enabled != checked:
+            QMessageBox.warning(
+                self,
+                "开机自启动",
+                f"{status.detail}\n\n开关已恢复为系统实际状态。",
+            )
+        self._refresh_autostart()
 
     def _on_reset(self) -> None:
         self.config.reset()

@@ -24,10 +24,10 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from utils.config_manager import DEFAULT_CONFIG  # noqa: E402
 
-SOURCE = Path(os.environ.get("STONE_DIST_DIR", str(PROJECT_ROOT / "dist_v1.3" / "Stone")))
+SOURCE = Path(os.environ.get("STONE_DIST_DIR", str(PROJECT_ROOT / "dist_v1.4" / "Stone")))
 DEFAULT_TARGET = PROJECT_ROOT / "release" / "Stone_Portable"
 
-README_TEXT = """Stone 桌面宠物 V1.3.1 —— 便携版
+README_TEXT = """Stone 桌面宠物 V1.4.0 —— 便携版
 ================================
 
 直接双击 Stone.exe 即可运行。不需要安装 Python、不需要联网、不需要管理员权限。
@@ -42,6 +42,12 @@ README_TEXT = """Stone 桌面宠物 V1.3.1 —— 便携版
 右键 -> 计时器 / 提醒 / 备忘录 / 待办事项：独立小窗口，到点由 Stone 弹气泡。
 右键 -> 退出程序：正常退出。
 
+【开机自启动】
+右键 -> 设置 -> 基本设置 -> 开机自启动（默认关闭）。
+便携模式开启后：登录 Windows 时会自动识别 U 盘里的 Stone 并启动；
+登录之后才插入 U 盘也会自动启动。不会写死盘符，也不需要把程序复制到电脑本地。
+关闭开关会同时清掉自启动项与引导器，不会留下失效入口。
+
 【数据放在哪里】
 config\\settings.json   名称、大小、行为、功能开关
 data\\stone_data.json   提醒、备忘录、待办、计时器预设
@@ -55,6 +61,28 @@ docs\\USER_MANUAL.md    完整中文说明书
 https://github.com/liukexin2/stone-desktop-pet
 
 """
+
+
+def prune_stale(dest: Path, src: Path) -> None:
+    """删除目标里「源中已不存在」的旧产物。
+
+    例如上一版还没裁剪掉的 Qt 组件与多余语言包。只在源对应的产物目录里
+    递归清理，target 顶层的 config/ 与 data/ 不在源里，因此不会被触碰。
+    """
+    if not dest.is_dir() or not src.is_dir():
+        return
+    src_names = {p.name for p in src.iterdir()}
+    for path in list(dest.iterdir()):
+        if path.name not in src_names:
+            if path.is_dir():
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+        elif path.is_dir() and (src / path.name).is_dir():
+            prune_stale(path, src / path.name)
 
 
 def portable_copy(src: str, dst: str) -> str:
@@ -105,6 +133,13 @@ def main() -> int:
             shutil.copytree(item, dest, dirs_exist_ok=True, copy_function=portable_copy)
         else:
             portable_copy(str(item), str(dest))
+
+    # 清掉目标里源中已不存在的旧产物（上一版未裁剪的 Qt 组件、多余语言包、
+    # 运行日志等），否则升级后体积不会降下来。config/ 与 data/ 不在源里，不会被碰。
+    for item in SOURCE.iterdir():
+        if item.name == "logs":
+            continue
+        prune_stale(target / item.name, item)
 
     # 清掉打包时测试留下的运行日志（_internal/logs），不带给用户
     logs = target / "_internal" / "logs"

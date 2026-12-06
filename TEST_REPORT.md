@@ -1,9 +1,131 @@
 # Stone 桌面宠物 —— 测试报告
 
-**版本：V1.3.1**（V1.3.0 完整功能版 + 退出行为修复）
+**版本：V1.4.0**（V1.3.1 + 开机自启动 + Windows 安装包 + 体积优化）
 
-> 本次是 bug 修复版本，保留 `v1.3.0` 的标签与 Release 不动。
-> 下方 V1.3.0 的完整测试数据继续有效，本节先补充 V1.3.1 的修复验证。
+> V1.4.0 的新增测试见「零之零」一节；V1.3.1 与 V1.3.0 的测试数据继续有效，全部保留在下方。
+
+---
+
+## 零之零、V1.4.0 维护优化与发行测试（2026-12-07）
+
+### 测试环境
+
+- Windows 10（10.0.19045），x64，开发机（i7 级别）
+- Python 3.13.14 / PySide6 6.12.1 / PyInstaller 6.22.3 / Inno Setup 6.7.1
+- 便携版测试对象：`G:\Stone_V1.4.0_Release\Portable\Stone_Portable\Stone.exe`（U 盘，可移动盘）
+- 安装版测试对象：`release\Stone_Setup.exe`（18.29 MiB）
+
+### 1. 自动化单元测试 —— 158 项全部通过
+
+| 套件 | 项数 | 结果 |
+| --- | ---: | --- |
+| 原有（V1.0 ~ V1.3.1） | 139 | 全部通过 |
+| `tests/test_autostart.py`（新增） | 16 | 全部通过 |
+| `tests/test_media_watch.py`（新增） | 3 | 全部通过 |
+| **合计** | **158** | **全部通过** |
+
+`test_autostart.py` 覆盖：模式判定（固定盘 = installed / 可移动盘 = portable / 未打包 = unsupported，
+含真实 G 盘的 `is_removable` 断言）、两种模式的启用与禁用、重复启用只有一个 Run 项、
+引导器内容断言（只扫 `d.DriveType = 1`、校验 `manifest.json`、无 autorun、
+`WScript.Sleep 10000`、`stop.flag`）、状态读系统实际值、外部 Run 项不算自己的、
+注册表失败只返回错误不抛异常。测试用内存注册表，**不污染开发机真实注册表**。
+
+`test_media_watch.py` 覆盖：便携盘拔出检测需连续 3 次失败才触发，触发后定时器停止。
+
+### 2. 开机自启动端到端验证 —— 8 项全部通过
+
+`python tools/verify_autostart.py "G:\Stone_V1.4.0_Release\Portable\Stone_Portable\Stone.exe"`
+
+| 检查项 | 结果 | 实测值 |
+| --- | --- | --- |
+| 模式判定为便携 | PASS | `mode=portable` |
+| 生成引导器与配置 | PASS | 已启用 |
+| VBS 可执行且能识别 U 盘上的 Stone | PASS | `FOUND=G:\Stone_V1.4.0_Release\Portable\Stone_Portable\Stone.exe` |
+| 启动前 Stone 未运行 | PASS | `pids=[]` |
+| 引导器自动启动了 Stone | PASS | `pids=[16408]` |
+| Stone 运行时引导器不重复启动 | PASS | `{16408} -> {16408}`（观察 16 秒） |
+| 写入 stop.flag 后引导器自行退出 | PASS | `helper_pids=[]` |
+| 清理引导器文件 | PASS | 无残留 |
+
+关键验证：U 盘上同时存在旧版 `G:\Stone_Portable`（1.3.1）与新版
+`G:\Stone_V1.4.0_Release\Portable\Stone_Portable`（1.4.0）时，引导器按 `rel_path`
+**精确命中新版**，没有误选旧版。
+
+### 3. Windows 安装包端到端验证 —— 18 项全部通过
+
+`python tools/verify_installer.py release\Stone_Setup.exe`
+
+| 检查项 | 结果 |
+| --- | --- |
+| 静默安装成功 | PASS（exit=0） |
+| 程序文件已安装 | PASS |
+| 运行依赖已安装 | PASS |
+| 桌面快捷方式已创建 | PASS |
+| 开始菜单快捷方式已创建 | PASS |
+| 未勾选自启动时无 Run 项 | PASS（`None`） |
+| 安装后首次启动成功 | PASS |
+| 75 帧动画资源已加载 | PASS |
+| 覆盖升级成功 | PASS（exit=0） |
+| 升级后配置保留 | PASS |
+| 升级后备忘录数据保留 | PASS |
+| 勾选自启动后写入 Run 项 | PASS（`"...\Programs\Stone\Stone.exe" --autostart`） |
+| 静默卸载成功 | PASS（exit=0） |
+| 程序文件已删除 | PASS |
+| 桌面快捷方式已删除 | PASS |
+| 开始菜单快捷方式已删除 | PASS |
+| 自启动 Run 项已清理 | PASS（`None`） |
+| 用户数据默认保留 | PASS |
+| 重新安装成功 | PASS（exit=0） |
+
+### 4. 打包版真实渲染与功能窗口验证 —— 全部通过
+
+`python tools/verify_packaged.py`：打包后 exe 真实渲染截图与隐藏时对比
+（差异像素 88974、白色像素 73858、窗口内未变化 13426），轮廓、三条纹理线、两点眼、
+ω 嘴、阴影完整；依次打开计时器 / 提醒 / 备忘录 / 待办 / 设置五个窗口均正常；
+用 `WM_CLOSE` 关闭全部子窗口后程序仍在运行（V1.3.1 修复未回退）。
+
+### 5. 便携版回归 —— 17 项全部通过
+
+裁剪后的 `release/Stone_Portable`：G 盘启动 / 重启、75 帧加载、配置与备忘录 / 提醒跨重启保留、
+整个目录复制到别处再启动、无 Python 环境启动、运行时 0 网络连接等全部通过。
+
+### 6. 性能与体积实测（对象：U 盘上的 V1.4.0 便携版）
+
+`python tools/measure_portable.py "G:\Stone_V1.4.0_Release\Portable\Stone_Portable"`
+
+| 场景 | 冷启动到窗口 | CPU 平均 | CPU 峰值 | 内存（RSS） |
+| --- | ---: | ---: | ---: | ---: |
+| 空闲（禁止自主行为） | 8.34 s（首次，含 U 盘读取） | 1.21% | 6.2% | 126.5 MB |
+| 动画播放（持续行走 + 跳跃） | 2.68 s | 2.93% | 9.4% | 126.5 MB |
+
+| 体积项 | 实测值 |
+| --- | ---: |
+| 便携版目录（= 安装后占用） | **53.7 MB**（135 文件） |
+| Windows 安装包 | **18.29 MiB**（19,180,307 字节） |
+| 包内帧资源 PNG | 1.24 MB（75 帧） |
+
+体积优化前后：115 MB → **53.7 MB**（-53%），文件数 262 → 135，PyInstaller 打包条目 257 → 129。
+裁剪后关键文件逐项核验齐全（Qt6Core / Gui / Widgets、三个 `.pyd`、`python313.dll`、
+`base_library.zip`、`qwindows.dll`、`qico.dll`、`qtbase_zh_CN.qm`、`qmodernwindowsstyle.dll`），
+75 帧贴图完整。
+
+### 7. U 盘部署核验
+
+`G:\Stone_V1.4.0_Release\`：Installer（18.29 MB）、Portable（137 文件 / 53.7 MB，含 2 个运行日志）、
+Documentation（使用说明.txt + 更新说明.txt）、README.txt。
+便携版 `Stone.exe` 存在、贴图 75 帧、安装包存在。
+**原有 `G:\Stone_Portable`（1.3.1）未被改动。**
+
+### 8. 没有执行 / 无法确认的测试
+
+- **真实重启登录的自启动场景**：当前用 `wscript.exe` 拉起引导器 + 16 秒观察来验证行为，
+  没有真的注销 / 重启 Windows。
+- **真实 U 盘插拔事件**：拔出保护只用脚本模拟（连续失败 3 次触发）。
+- 第二台独立 Windows 电脑 / 干净系统、Windows 11、多显示器、数小时长时间稳定性、
+  ThinkPad X240 真机性能。
+- 安装包向导界面为英文（官方下载源 404，拿不到 `ChineseSimplified.isl`）。
+
+---
 
 ## 零、V1.3.1 退出行为修复验证（2026-12-06）
 

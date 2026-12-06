@@ -57,8 +57,8 @@ def main() -> int:
     copy_dir(PORTABLE, OUT / "release" / "Stone_Portable")
 
     (OUT / "README.md").write_text(
-        "# Stone 桌面宠物 V1.3.1 —— 最终交付目录\n\n"
-        "> V1.3.1 是 V1.3.0 完整功能版的退出行为修复版；\n"
+        "# Stone 桌面宠物 V1.4.0 —— 最终交付目录\n\n"
+        "> V1.4.0 = V1.3.1 全部功能 + 开机自启动 + 体积优化 + Windows 安装包。\n"
         "> v1.3.0 及更早的标签与 Release 均保留不动。\n\n"
         "- `source/` 完整项目源代码（含 tools/、打包配置、一键脚本）\n"
         "- `docs/` 中文使用说明书、修改记录、界面截图\n"

@@ -112,6 +112,66 @@ analysis = Analysis(
     optimize=0,
 )
 
+# ---------------------------------------------------------------- 体积裁剪
+# 引用分析结论（见 docs/SIZE_ANALYSIS.md）：运行时代码只 import
+# QtCore / QtGui / QtWidgets，网络、SVG、OpenGL、QML/Quick、PDF 一律没有用到，
+# 图片只读写 PNG（Qt 内置支持）。但 PySide6 的 hook 会把整个 Qt 目录拉进来，
+# 所以这里显式剔除。每一项删除后都经过完整运行验证。
+DROP_FILES = {
+    # 软件 OpenGL（19.7MB）：桌宠是纯 2D 光栅绘制，不需要
+    "opengl32sw.dll",
+    # QML / Quick：未使用
+    "Qt6Qml.dll", "Qt6QmlModels.dll", "Qt6QmlMeta.dll", "Qt6QmlWorkerScript.dll",
+    "Qt6Quick.dll", "Qt6QuickWidgets.dll", "Qt6QuickTemplates2.dll",
+    # PDF / SVG / 虚拟键盘 / OpenGL：未使用
+    "Qt6Pdf.dll", "Qt6PdfQuick.dll", "Qt6Svg.dll", "Qt6SvgWidgets.dll",
+    "Qt6VirtualKeyboard.dll", "Qt6OpenGL.dll", "Qt6OpenGLWidgets.dll",
+    # 网络：程序运行时 0 个网络连接，QtNetwork 与其 OpenSSL 依赖都不需要
+    "Qt6Network.dll", "QtNetwork.pyd",
+    "libcrypto-3-x64.dll", "libssl-3-x64.dll",
+    # 开发期组件
+    "Qt6Test.dll", "QtTest.pyd", "Qt6Help.dll", "Qt6Designer.dll",
+}
+
+DROP_PLUGINS = {
+    # 平台：只保留 qwindows（外加 offscreen/minimal 供无显示环境测试）
+    "platforms/qdirect2d.dll",
+    # 图片格式：程序只读写 PNG，保留 qico 供窗口图标
+    "imageformats/qjpeg.dll", "imageformats/qtiff.dll", "imageformats/qwebp.dll",
+    "imageformats/qgif.dll", "imageformats/qicns.dll", "imageformats/qpdf.dll",
+    "imageformats/qsvg.dll", "imageformats/qtga.dll", "imageformats/qwbmp.dll",
+    # TLS 后端：不用网络
+    "tls/qcertonlybackend.dll", "tls/qopensslbackend.dll", "tls/qschannelbackend.dll",
+    "networkinformation/qnetworklistmanager.dll",
+    # 触摸 / SVG 图标 / 虚拟键盘输入法：桌面端用不到
+    "generic/qtuiotouchplugin.dll",
+    "iconengines/qsvgicon.dll",
+    "platforminputcontexts/qtvirtualkeyboardplugin.dll",
+}
+
+# 界面是中文，标准对话框按钮翻译来自 qtbase_zh_CN.qm；其余 97 个语言包不需要
+KEEP_TRANSLATIONS = {"qt_zh_CN.qm", "qtbase_zh_CN.qm"}
+
+
+def _keep(entry) -> bool:
+    name = str(entry[0]).replace("\\", "/")
+    base = name.rsplit("/", 1)[-1]
+    if base in DROP_FILES:
+        return False
+    for pattern in DROP_PLUGINS:
+        if name.endswith(pattern):
+            return False
+    if base.endswith(".qm") and base not in KEEP_TRANSLATIONS:
+        return False
+    return True
+
+
+_before = len(analysis.binaries) + len(analysis.datas)
+analysis.binaries = TOC([e for e in analysis.binaries if _keep(e)])
+analysis.datas = TOC([e for e in analysis.datas if _keep(e)])
+_after = len(analysis.binaries) + len(analysis.datas)
+print(f"[Stone.spec] 体积裁剪：{_before} -> {_after} 个条目")
+
 pyz = PYZ(analysis.pure)
 
 exe = EXE(
