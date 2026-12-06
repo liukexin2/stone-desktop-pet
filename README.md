@@ -88,8 +88,9 @@ V1.0 到 V1.2 的完整改动见 [CHANGELOG.md](CHANGELOG.md)。
 ### 方式 1：下载可执行文件（推荐）
 
 到 [Releases](https://github.com/liukexin2/stone-desktop-pet/releases) 下载
-`Stone-v1.3.0-win64.zip`（或 `Stone_Portable` 便携目录），解压到任意目录，
-双击 `Stone.exe` 即可。目标机器不需要装 Python。
+`Stone-v1.3.0-win64.zip`，解压后进入 `Stone_Portable\`，双击 `Stone.exe` 即可。
+目标机器不需要装 Python、不需要联网、不需要管理员权限。
+**拷走时请复制整个 `Stone_Portable` 文件夹**，不要只拷 exe。
 
 ### 方式 2：一键脚本
 
@@ -347,7 +348,8 @@ pip install pyinstaller
 python -m PyInstaller Stone.spec --noconfirm
 ```
 
-产物在 `dist\Stone\`，可执行文件是 `dist\Stone\Stone.exe`（整个目录约 113MB）。
+产物在 `dist_v1.3\Stone\`；组装好的便携版在 `release\Stone_Portable\`
+（以及 `G:\Stone_Portable\`），可执行文件是 `Stone.exe`（整个目录约 113MB）。
 打包好的版本会作为 Release 附件发布，不进 Git 仓库。
 
 打包说明：
@@ -383,13 +385,20 @@ python -m PyInstaller Stone.spec --noconfirm
   重绘面积增加 45%。这是「连续不停跳」的极端场景，实际使用中跳跃是间歇的
   （自主行为混合场景只有 0~1%，与 V1.0 持平）。
 - V1.3 换成 512 高清帧后，QPixmap 缓存约 78MB（V1.2 的 256 帧约 20MB）。
-  的转换完会释放 QImage，不会两份并存；老机器可用 `STONE_SPRITE_CACHE_SCALE=0.75`。
+  转换完会释放 QImage，不会两份并存；老机器可用 `STONE_SPRITE_CACHE_SCALE=0.75`。
+  便携版实测空闲 0.34% CPU / 126.3MB，动画播放 2.07% CPU / 126.4MB，
+  从 U 盘冷启动 1.85~2.88 秒。
 - 帧资源缺失时程序会退回 V1.0 的矢量绘制（不会黑屏），但就没有逐帧动画了。
 - 「动画特效」开关控制星星 / 汗滴 / zzz / 腮红，对矢量绘制与特效命中区域生效；
   PNG 帧里烘进的装饰不变（Happy / Sleep 帧上的星星和 zzz 仍会显示）。
 - 番茄钟目前复用计时器窗口，没有独立的循环阶段逻辑。
-- **便携版尚未在第二台独立 Windows 电脑上验证**：开发机上已验证 G 盘启动与复制到
-  另一目录后启动，但不同 Windows 版本的运行库差异无法在这里保证。
+- **便携版尚未在第二台独立 Windows 电脑上验证**：开发机上已完成 17 项实测
+  （G 盘启动 / 重启、75 帧加载、配置与备忘录 / 提醒跨重启保留、整个目录复制到
+  别处再启动、无 Python 环境启动、运行时 0 网络连接），但不同 Windows 版本的
+  运行库差异无法在这里保证。
+- U 盘若是 FAT32，某些情况下「打开已存在文件再写入」会失败但删除后新建正常。
+  程序用原子替换保存设置与数据，因此不会丢数据；日志会在打不开时把上一次
+  归档为 `stone.prev.log` 再新建，属正常现象。详见 `docs/USER_MANUAL.md` 第 15 节。
 
 ## 十、许可证
 

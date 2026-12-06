@@ -15,6 +15,7 @@ build/
 dist/
 dist_v1.2/
 dist_v1.3/
+Stone_V1.3/
 *.spec.bak
 
 # ---- 运行时生成 ----

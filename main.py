@@ -29,10 +29,31 @@ LOG_BACKUP_COUNT = 2
 
 
 def setup_logging() -> None:
-    """日志写到 logs/stone.log，超过 512KB 自动轮转，最多保留 2 个备份。"""
+    """日志写到 logs/stone.log，超过 512KB 自动轮转，最多保留 2 个备份。
+
+    便携版（尤其 FAT32 U 盘）上有个特殊情况：已存在的文件可能无法以
+    追加模式打开，而新建文件和 os.replace 都正常。此时 RotatingFileHandler
+    会悄悄退化成只输出控制台，U 盘版就完全没有日志了。
+    所以先探测一次：只有确实打不开时才把旧日志归档、改用新文件。
+    本地 NTFS 环境行为完全不变。
+    """
     log_dir = PROJECT_ROOT / "logs"
     try:
         log_dir.mkdir(parents=True, exist_ok=True)
+        log_path = log_dir / "stone.log"
+        if log_path.exists():
+            try:
+                with open(log_path, "a", encoding="utf-8"):
+                    pass
+            except OSError:
+                # 归档旧日志：replace 是「删除 + 重命名」，U 盘上可用
+                try:
+                    log_path.replace(log_dir / "stone.prev.log")
+                except OSError:
+                    try:
+                        log_path.unlink()
+                    except OSError:
+                        pass
         handler = RotatingFileHandler(
             log_dir / "stone.log",
             maxBytes=LOG_MAX_BYTES,
